@@ -1,4 +1,6 @@
 #import "FrameGrabber.h"
+#import "IOHIDPrivate.h"
+#import <Photos/Photos.h>
 #import <UIKit/UIKit.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <objc/message.h>
@@ -71,20 +73,30 @@ extern char **environ;
 #pragma mark - Public entry
 
 + (void)grabFrameWithCompletion:(void (^)(NSData * _Nullable, NSString * _Nullable, NSError * _Nullable))completion {
-    // 整个抓帧过程全部在本进程内静默完成：
-    // 不注入系统截屏键、不写相册、不删相册、不弹任何系统/应用提示。
+    // 抓帧通道顺序：root 自拉起（静默、不落相册）→ 独立助手兜底 →
+    // SpringBoard 截屏 provider（静默）→ 进程内诊断通道 →
+    // 系统截图键 + 相册（读出图片、上传由调用方执行、读出后立刻删除）。
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         [self lbResetAttempts];
         NSData *jpeg = nil;
         NSString *method = nil;
 
-        // 0) root 助手：唯一能看到前台其他 App 画面的通道。
-        //    App 进程内的 UIKit 截屏只会拿到本进程的透明悬浮窗（真机诊断：黑帧被拒），
-        //    root 进程才能拿到完整合成画面（icli / TrollVNC / DiCoy 均在 root 上下文截屏）。
-        jpeg = [self tryRootHelper];
-        if (jpeg) method = @"root-helper";
+        // 0/1) root 自拉起 & 独立助手：唯一能看到前台其他 App 画面的静默通道。
+        //    App 进程内的 UIKit 截屏只会拿到本进程的透明悬浮窗（真机诊断：黑帧被拒）。
+        NSString *rootMethod = nil;
+        jpeg = [self tryRootHelperWithMethod:&rootMethod];
+        if (jpeg) method = rootMethod ?: @"root";
 
-        // 1-4) 进程内兜底通道（需要主线程，root 助手失败时才尝试）
+        // 2) SpringBoard 截屏 provider（静默，若系统提供）
+        if (!jpeg) {
+            __block NSData *sbJpeg = nil;
+            dispatch_sync(dispatch_get_main_queue(), ^{
+                sbJpeg = [self trySBProvider];
+            });
+            if (sbJpeg) { jpeg = sbJpeg; method = @"sb-provider"; }
+        }
+
+        // 3) 进程内诊断通道（需要主线程；真机上通常只能拿到本进程画面）
         if (!jpeg) {
             __block NSData *inProcessJpeg = nil;
             __block NSString *inProcessMethod = nil;
@@ -102,20 +114,32 @@ extern char **environ;
             method = inProcessMethod;
         }
 
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (jpeg.length > 0) {
+        if (jpeg.length > 0) {
+            dispatch_async(dispatch_get_main_queue(), ^{
                 NSLog(@"[LocalBuildBall] 静默抓帧成功：%@ (%lu bytes)", method, (unsigned long)jpeg.length);
                 [self lbPersistReport:YES method:method bytes:jpeg.length detail:nil];
                 if (completion) completion(jpeg, method, nil);
+            });
+            return;
+        }
+
+        // 4) 系统截图通道（异步）：触发系统截屏键 → 从相册读出最新截图 →
+        //    交给调用方上传 → 读出后立刻从相册删除（删除时会弹系统确认框，相册框架限制）。
+        [self trySystemScreenshotWithCompletion:^(NSData *data, NSString *sysMethod, NSError *sysError) {
+            if (data.length > 0) {
+                NSLog(@"[LocalBuildBall] 系统截图通道成功：%@ (%lu bytes)", sysMethod, (unsigned long)data.length);
+                [self lbPersistReport:YES method:sysMethod bytes:data.length detail:nil];
+                if (completion) completion(data, sysMethod, nil);
                 return;
             }
+            [self lbNote:@"sys-shot" result:sysError.localizedDescription ?: @"失败"];
             NSString *detail = [self lbAttemptsText];
             NSLog(@"[LocalBuildBall] 静默抓帧失败：%@", detail);
             [self lbPersistReport:NO method:nil bytes:0 detail:detail];
             NSError *err = [NSError errorWithDomain:@"LocalBuildBall.FrameGrabber" code:1
                                            userInfo:@{NSLocalizedDescriptionKey: detail}];
             if (completion) completion(nil, nil, err);
-        });
+        }];
     });
 }
 
@@ -178,7 +202,7 @@ typedef int (*LBPersonaUidFn)(const posix_spawnattr_t *, uid_t);
     return flat;
 }
 
-+ (nullable NSData *)tryRootHelper {
++ (nullable NSData *)tryRootHelperWithMethod:(NSString ** _Nullable)outMethod {
     NSString *dir = NSTemporaryDirectory();
     NSString *jpegPath = [dir stringByAppendingPathComponent:@"lb_capture.jpg"];
     NSString *logPath = [dir stringByAppendingPathComponent:@"lb_capture.log"];
@@ -197,6 +221,7 @@ typedef int (*LBPersonaUidFn)(const posix_spawnattr_t *, uid_t);
         [fm removeItemAtPath:jpegPath error:nil];
         [fm removeItemAtPath:logPath error:nil];
         if (jpeg.length > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+            if (outMethod) *outMethod = @"root-self";
             return jpeg;
         }
         [self lbNote:@"root-self" result:[NSString stringWithFormat:@"%@ %@",
@@ -216,6 +241,7 @@ typedef int (*LBPersonaUidFn)(const posix_spawnattr_t *, uid_t);
         [fm removeItemAtPath:jpegPath error:nil];
         [fm removeItemAtPath:logPath error:nil];
         if (jpeg.length > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+            if (outMethod) *outMethod = @"root-helper";
             return jpeg;
         }
         [self lbNote:@"root-helper" result:[NSString stringWithFormat:@"%@ %@",
@@ -223,6 +249,155 @@ typedef int (*LBPersonaUidFn)(const posix_spawnattr_t *, uid_t);
     }
 
     return nil;
+}
+
+#pragma mark - Path: SpringBoard screenshot provider (silent, no Photos)
+
++ (nullable NSData *)trySBProvider {
+    Class provider = NSClassFromString(@"_SBMainScreenScreenshotProvider");
+    if (!provider) {
+        [self lbNote:@"sb-provider" result:@"类不存在"];
+        return nil;
+    }
+    id inst = [[provider alloc] init];
+    if (!inst || ![inst respondsToSelector:@selector(captureScreenshot)]) {
+        [self lbNote:@"sb-provider" result:@"captureScreenshot 不存在"];
+        return nil;
+    }
+    @try {
+        id result = [inst performSelector:@selector(captureScreenshot)];
+        UIImage *image = nil;
+        if ([result isKindOfClass:[UIImage class]]) {
+            image = result;
+        } else if (result && [result respondsToSelector:@selector(CGImage)]) {
+            CGImageRef cg = (__bridge CGImageRef)[result performSelector:@selector(CGImage)];
+            if (cg) image = [UIImage imageWithCGImage:cg];
+        }
+        if (!image || !image.CGImage) {
+            [self lbNote:@"sb-provider" result:@"返回空图"];
+            return nil;
+        }
+        return [self encodeScreenCGImage:image.CGImage method:@"sb-provider"];
+    } @catch (NSException *exception) {
+        [self lbNote:@"sb-provider" result:[NSString stringWithFormat:@"异常 %@", exception.name]];
+        return nil;
+    }
+}
+
+#pragma mark - Path: system screenshot chord + PhotoKit read + immediate delete
+
+// 触发系统截屏键（音量上 + 电源键），SpringBoard 截屏进相册；
+// 从相册读出最新截图交给上传方，读出后立刻从相册删除（删除弹系统确认框是相册框架限制）。
++ (void)trySystemScreenshotWithCompletion:(void (^)(NSData * _Nullable, NSString * _Nullable, NSError * _Nullable))completion {
+    PHAuthorizationStatus status = [PHPhotoLibrary authorizationStatus];
+    if (status == PHAuthorizationStatusNotDetermined) {
+        [PHPhotoLibrary requestAuthorization:^(PHAuthorizationStatus granted) {
+            if (granted == PHAuthorizationStatusAuthorized || granted == PHAuthorizationStatusLimited) {
+                [self triggerAndPollScreenshotWithCompletion:completion];
+            } else {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    completion(nil, nil, [NSError errorWithDomain:@"LocalBuildBall" code:3
+                                                         userInfo:@{NSLocalizedDescriptionKey: @"相册权限被拒"}]);
+                });
+            }
+        }];
+        return;
+    }
+    if (status != PHAuthorizationStatusAuthorized && status != PHAuthorizationStatusLimited) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            completion(nil, nil, [NSError errorWithDomain:@"LocalBuildBall" code:3
+                                                 userInfo:@{NSLocalizedDescriptionKey: @"相册权限被拒"}]);
+        });
+        return;
+    }
+    [self triggerAndPollScreenshotWithCompletion:completion];
+}
+
++ (void)triggerAndPollScreenshotWithCompletion:(void (^)(NSData * _Nullable, NSString * _Nullable, NSError * _Nullable))completion {
+    NSDate *before = [NSDate dateWithTimeIntervalSinceNow:-0.5];
+    [self sendScreenshotKeyChord];
+    [self pollNewestScreenshotAfter:before attempts:14 completion:completion];
+}
+
++ (void)sendScreenshotKeyChord {
+    IOHIDEventSystemClientRef client = IOHIDEventSystemClientCreate(kCFAllocatorDefault);
+    if (!client) return;
+    uint64_t t = mach_absolute_time();
+    IOHIDEventRef volDown = IOHIDEventCreateKeyboardEvent(kCFAllocatorDefault, t,
+                                                          kLBHIDPageConsumer, kLBUsageVolumeIncrement, true, 0);
+    IOHIDEventRef pwrDown1 = IOHIDEventCreateKeyboardEvent(kCFAllocatorDefault, t,
+                                                           kLBHIDPageGenericDesktop, kLBUsageSystemPowerDown, true, 0);
+    IOHIDEventRef pwrDown2 = IOHIDEventCreateKeyboardEvent(kCFAllocatorDefault, t,
+                                                           kLBHIDPageConsumer, kLBUsageConsumerPower, true, 0);
+    if (volDown) IOHIDEventSystemClientDispatchEvent(client, volDown);
+    if (pwrDown1) IOHIDEventSystemClientDispatchEvent(client, pwrDown1);
+    if (pwrDown2) IOHIDEventSystemClientDispatchEvent(client, pwrDown2);
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.09 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        uint64_t t2 = mach_absolute_time();
+        IOHIDEventRef volUp = IOHIDEventCreateKeyboardEvent(kCFAllocatorDefault, t2,
+                                                            kLBHIDPageConsumer, kLBUsageVolumeIncrement, false, 0);
+        IOHIDEventRef pwrUp1 = IOHIDEventCreateKeyboardEvent(kCFAllocatorDefault, t2,
+                                                             kLBHIDPageGenericDesktop, kLBUsageSystemPowerDown, false, 0);
+        IOHIDEventRef pwrUp2 = IOHIDEventCreateKeyboardEvent(kCFAllocatorDefault, t2,
+                                                             kLBHIDPageConsumer, kLBUsageConsumerPower, false, 0);
+        if (pwrUp1) IOHIDEventSystemClientDispatchEvent(client, pwrUp1);
+        if (pwrUp2) IOHIDEventSystemClientDispatchEvent(client, pwrUp2);
+        if (volUp) IOHIDEventSystemClientDispatchEvent(client, volUp);
+        CFRelease(client);
+    });
+}
+
++ (void)pollNewestScreenshotAfter:(NSDate *)after
+                         attempts:(NSInteger)attempts
+                       completion:(void (^)(NSData * _Nullable, NSString * _Nullable, NSError * _Nullable))completion {
+    PHFetchOptions *opts = [PHFetchOptions new];
+    opts.sortDescriptors = @[[NSSortDescriptor sortDescriptorWithKey:@"creationDate" ascending:NO]];
+    opts.predicate = [NSPredicate predicateWithFormat:@"mediaSubtype & %d != 0", PHAssetMediaSubtypePhotoScreenshot];
+    opts.fetchLimit = 3;
+    PHFetchResult<PHAsset *> *result = [PHAsset fetchAssetsWithMediaType:PHAssetMediaTypeImage options:opts];
+    PHAsset *fresh = nil;
+    for (PHAsset *asset in result) {
+        if (asset.creationDate && [asset.creationDate compare:after] == NSOrderedDescending) {
+            fresh = asset;
+            break;
+        }
+    }
+    if (!fresh) {
+        if (attempts <= 0) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                completion(nil, nil, [NSError errorWithDomain:@"LocalBuildBall" code:4
+                                                     userInfo:@{NSLocalizedDescriptionKey: @"截屏未出现在相册（检查设备是否允许截屏）"}]);
+            });
+            return;
+        }
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            [self pollNewestScreenshotAfter:after attempts:attempts - 1 completion:completion];
+        });
+        return;
+    }
+
+    PHImageRequestOptions *req = [PHImageRequestOptions new];
+    req.synchronous = YES;
+    req.deliveryMode = PHImageRequestOptionsDeliveryModeHighQualityFormat;
+    req.resizeMode = PHImageRequestOptionsResizeModeNone;
+    [[PHImageManager defaultManager] requestImageDataAndOrientationForAsset:fresh options:req
+                                                              resultHandler:^(NSData * _Nullable imageData,
+                                                                             NSString * _Nullable dataUTI,
+                                                                             CGImagePropertyOrientation orientation,
+                                                                             NSDictionary * _Nullable info) {
+        UIImage *image = [UIImage imageWithData:imageData];
+        NSData *jpeg = image.CGImage ? [self encodeScreenCGImage:image.CGImage method:@"sys-shot"] : nil;
+        // 立即从相册删除这张临时截图（performChanges 会弹一次系统删除确认框）。
+        [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
+            [PHAssetChangeRequest deleteAssets:@[fresh]];
+        } completionHandler:nil];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (jpeg) completion(jpeg, @"sys-shot", nil);
+            else completion(nil, nil, [NSError errorWithDomain:@"LocalBuildBall" code:5
+                                                      userInfo:@{NSLocalizedDescriptionKey: @"截屏为空白帧"}]);
+        });
+    }];
 }
 
 #pragma mark - Path 1: _UICreateScreenUIImage (UIKit private C function)
