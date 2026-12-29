@@ -1,0 +1,9 @@
+build/
+*.ipa
+*.tipa
+*.zip
+__pycache__/
+*.py[cod]
+xcuserdata/
+.DS_Store
+.env

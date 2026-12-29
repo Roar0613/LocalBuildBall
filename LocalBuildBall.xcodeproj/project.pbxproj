@@ -1,0 +1,457 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		C2F48BA82F2905A00079C0D8 /* AppDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = C2F48BA72F2905A00079C0D8 /* AppDelegate.m */; };
+		C2F48BAB2F2905A00079C0D8 /* SceneDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = C2F48BAA2F2905A00079C0D8 /* SceneDelegate.m */; };
+		C2F48BAE2F2905A00079C0D8 /* ViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = C2F48BAD2F2905A00079C0D8 /* ViewController.m */; };
+		C2F48BB12F2905A00079C0D8 /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = C2F48BAF2F2905A00079C0D8 /* Main.storyboard */; };
+		C2F48BB32F2905A20079C0D8 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C2F48BB22F2905A20079C0D8 /* Assets.xcassets */; };
+		C2F48BB62F2905A20079C0D8 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = C2F48BB42F2905A20079C0D8 /* LaunchScreen.storyboard */; };
+		C2F48BB92F2905A20079C0D8 /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = C2F48BB82F2905A20079C0D8 /* main.m */; };
+		C2F48BDB2F2907070079C0D8 /* AppleAccount.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = C2F48BD12F2907070079C0D8 /* AppleAccount.tbd */; };
+		C2F48BDC2F2907070079C0D8 /* FrontBoard.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = C2F48BD32F2907070079C0D8 /* FrontBoard.tbd */; };
+		C2F48BDD2F2907070079C0D8 /* FrontBoardServices.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = C2F48BD52F2907070079C0D8 /* FrontBoardServices.tbd */; };
+		C2F48BDE2F2907080079C0D8 /* RunningBoardServices.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = C2F48BD62F2907070079C0D8 /* RunningBoardServices.tbd */; };
+		C2F48BDF2F2907080079C0D8 /* Window.m in Sources */ = {isa = PBXBuildFile; fileRef = C2F48BD82F2907070079C0D8 /* Window.m */; };
+		C2F48BE02F2907080079C0D8 /* entitlements.plist in Resources */ = {isa = PBXBuildFile; fileRef = C2F48BD92F2907070079C0D8 /* entitlements.plist */; };
+		AA100000052F30000079C0D8 /* OverlayTouchWindow.m in Sources */ = {isa = PBXBuildFile; fileRef = AA100000052F30000079C0D8 /* OverlayTouchWindow.m */; };
+		AA100000062F30000079C0D8 /* BuildBallController.m in Sources */ = {isa = PBXBuildFile; fileRef = AA100000062F30000079C0D8 /* BuildBallController.m */; };
+		AA100000072F30000079C0D8 /* FrameGrabber.m in Sources */ = {isa = PBXBuildFile; fileRef = AA100000072F30000079C0D8 /* FrameGrabber.m */; };
+		AA100000082F30000079C0D8 /* TripleTapMonitor.m in Sources */ = {isa = PBXBuildFile; fileRef = AA100000082F30000079C0D8 /* TripleTapMonitor.m */; };
+		AA100000092F30000079C0D8 /* ServerClient.m in Sources */ = {isa = PBXBuildFile; fileRef = AA100000092F30000079C0D8 /* ServerClient.m */; };
+		AA3000012F30000079C0D8 /* Photos.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AA3000012F30000079C0D8 /* Photos.framework */; };
+		AA3000022F30000079C0D8 /* IOKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AA3000022F30000079C0D8 /* IOKit.framework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		C2F48BA32F2905A00079C0D8 /* LocalBuildBall.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LocalBuildBall.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C2F48BA62F2905A00079C0D8 /* AppDelegate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AppDelegate.h; sourceTree = "<group>"; };
+		C2F48BA72F2905A00079C0D8 /* AppDelegate.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = AppDelegate.m; sourceTree = "<group>"; };
+		C2F48BA92F2905A00079C0D8 /* SceneDelegate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SceneDelegate.h; sourceTree = "<group>"; };
+		C2F48BAA2F2905A00079C0D8 /* SceneDelegate.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = SceneDelegate.m; sourceTree = "<group>"; };
+		C2F48BAC2F2905A00079C0D8 /* ViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ViewController.h; sourceTree = "<group>"; };
+		C2F48BAD2F2905A00079C0D8 /* ViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ViewController.m; sourceTree = "<group>"; };
+		C2F48BB02F2905A00079C0D8 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Main.storyboard; sourceTree = "<group>"; };
+		C2F48BB22F2905A20079C0D8 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		C2F48BB52F2905A20079C0D8 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
+		C2F48BB72F2905A20079C0D8 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		C2F48BB82F2905A20079C0D8 /* main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
+		C2F48BD12F2907070079C0D8 /* AppleAccount.tbd */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = "sourcecode.text-based-dylib-definition"; path = AppleAccount.tbd; sourceTree = "<group>"; };
+		C2F48BD22F2907070079C0D8 /* FBSOrientationUpdate.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = FBSOrientationUpdate.h; sourceTree = "<group>"; };
+		C2F48BD32F2907070079C0D8 /* FrontBoard.tbd */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = "sourcecode.text-based-dylib-definition"; path = FrontBoard.tbd; sourceTree = "<group>"; };
+		C2F48BD42F2907070079C0D8 /* UIKitPrivate.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = UIKitPrivate.h; sourceTree = "<group>"; };
+		C2F48BD52F2907070079C0D8 /* FrontBoardServices.tbd */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = "sourcecode.text-based-dylib-definition"; path = FrontBoardServices.tbd; sourceTree = "<group>"; };
+		C2F48BD62F2907070079C0D8 /* RunningBoardServices.tbd */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = "sourcecode.text-based-dylib-definition"; path = RunningBoardServices.tbd; sourceTree = "<group>"; };
+		C2F48BD72F2907070079C0D8 /* FBSOrientationObserver.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = FBSOrientationObserver.h; sourceTree = "<group>"; };
+		C2F48BD82F2907070079C0D8 /* Window.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = Window.m; sourceTree = "<group>"; };
+		C2F48BD92F2907070079C0D8 /* entitlements.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = entitlements.plist; sourceTree = "<group>"; };
+		C2F48BDA2F2907070079C0D8 /* Window.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Window.h; sourceTree = "<group>"; };
+		AA100000052F30000079C0D8 /* OverlayTouchWindow.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = OverlayTouchWindow.m; sourceTree = "<group>"; };
+		AA200000052F30000079C0D8 /* OverlayTouchWindow.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = OverlayTouchWindow.h; sourceTree = "<group>"; };
+		AA100000062F30000079C0D8 /* BuildBallController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = BuildBallController.m; sourceTree = "<group>"; };
+		AA200000062F30000079C0D8 /* BuildBallController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = BuildBallController.h; sourceTree = "<group>"; };
+		AA100000072F30000079C0D8 /* FrameGrabber.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FrameGrabber.m; sourceTree = "<group>"; };
+		AA200000072F30000079C0D8 /* FrameGrabber.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FrameGrabber.h; sourceTree = "<group>"; };
+		AA100000082F30000079C0D8 /* TripleTapMonitor.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = TripleTapMonitor.m; sourceTree = "<group>"; };
+		AA200000082F30000079C0D8 /* TripleTapMonitor.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TripleTapMonitor.h; sourceTree = "<group>"; };
+		AA100000092F30000079C0D8 /* ServerClient.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ServerClient.m; sourceTree = "<group>"; };
+		AA200000092F30000079C0D8 /* ServerClient.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ServerClient.h; sourceTree = "<group>"; };
+		AA200000102F30000079C0D8 /* IOHIDPrivate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = IOHIDPrivate.h; sourceTree = "<group>"; };
+		AA3000012F30000079C0D8 /* Photos.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Photos.framework; path = System/Library/Frameworks/Photos.framework; sourceTree = SDKROOT; };
+		AA3000022F30000079C0D8 /* IOKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = IOKit.framework; path = System/Library/Frameworks/IOKit.framework; sourceTree = SDKROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		C2F48BA02F2905A00079C0D8 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C2F48BDB2F2907070079C0D8 /* AppleAccount.tbd in Frameworks */,
+				C2F48BDE2F2907080079C0D8 /* RunningBoardServices.tbd in Frameworks */,
+				C2F48BDC2F2907070079C0D8 /* FrontBoard.tbd in Frameworks */,
+				C2F48BDD2F2907070079C0D8 /* FrontBoardServices.tbd in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+				AA3000012F30000079C0D8 /* Photos.framework in Frameworks */,
+				AA3000022F30000079C0D8 /* IOKit.framework in Frameworks */,
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		C2F48B9A2F2905A00079C0D8 = {
+			isa = PBXGroup;
+			children = (
+				C2F48BA52F2905A00079C0D8 /* LocalBuildBall */,
+				C2F48BA42F2905A00079C0D8 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		C2F48BA42F2905A00079C0D8 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				C2F48BA32F2905A00079C0D8 /* LocalBuildBall.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		C2F48BA52F2905A00079C0D8 /* LocalBuildBall */ = {
+			isa = PBXGroup;
+			children = (
+				C2F48BD92F2907070079C0D8 /* entitlements.plist */,
+				C2F48BD02F2907070079C0D8 /* FrontBoard */,
+				C2F48BDA2F2907070079C0D8 /* Window.h */,
+				C2F48BD82F2907070079C0D8 /* Window.m */,
+				C2F48BA62F2905A00079C0D8 /* AppDelegate.h */,
+				C2F48BA72F2905A00079C0D8 /* AppDelegate.m */,
+				C2F48BA92F2905A00079C0D8 /* SceneDelegate.h */,
+				C2F48BAA2F2905A00079C0D8 /* SceneDelegate.m */,
+				C2F48BAC2F2905A00079C0D8 /* ViewController.h */,
+				C2F48BAD2F2905A00079C0D8 /* ViewController.m */,
+				C2F48BAF2F2905A00079C0D8 /* Main.storyboard */,
+				C2F48BB22F2905A20079C0D8 /* Assets.xcassets */,
+				C2F48BB42F2905A20079C0D8 /* LaunchScreen.storyboard */,
+				C2F48BB72F2905A20079C0D8 /* Info.plist */,
+				C2F48BB82F2905A20079C0D8 /* main.m */,
+			);
+			path = LocalBuildBallApp;
+			sourceTree = "<group>";
+		};
+		C2F48BD02F2907070079C0D8 /* FrontBoard */ = {
+			isa = PBXGroup;
+			children = (
+				C2F48BD12F2907070079C0D8 /* AppleAccount.tbd */,
+				C2F48BD22F2907070079C0D8 /* FBSOrientationUpdate.h */,
+				C2F48BD32F2907070079C0D8 /* FrontBoard.tbd */,
+				C2F48BD42F2907070079C0D8 /* UIKitPrivate.h */,
+				C2F48BD52F2907070079C0D8 /* FrontBoardServices.tbd */,
+				C2F48BD62F2907070079C0D8 /* RunningBoardServices.tbd */,
+				C2F48BD72F2907070079C0D8 /* FBSOrientationObserver.h */,
+			);
+			path = FrontBoard;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		C2F48BA22F2905A00079C0D8 /* LocalBuildBall */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C2F48BBC2F2905A20079C0D8 /* Build configuration list for PBXNativeTarget "LocalBuildBall" */;
+			buildPhases = (
+				C2F48B9F2F2905A00079C0D8 /* Sources */,
+				C2F48BA02F2905A00079C0D8 /* Frameworks */,
+				C2F48BA12F2905A00079C0D8 /* Resources */,
+					);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = LocalBuildBall;
+			productName = LocalBuildBall;
+			productReference = C2F48BA32F2905A00079C0D8 /* LocalBuildBall.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		C2F48B9B2F2905A00079C0D8 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 1420;
+				TargetAttributes = {
+					C2F48BA22F2905A00079C0D8 = {
+						CreatedOnToolsVersion = 14.2;
+					};
+				};
+			};
+			buildConfigurationList = C2F48B9E2F2905A00079C0D8 /* Build configuration list for PBXProject "LocalBuildBall" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = C2F48B9A2F2905A00079C0D8;
+			productRefGroup = C2F48BA42F2905A00079C0D8 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				C2F48BA22F2905A00079C0D8 /* LocalBuildBall */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		C2F48BA12F2905A00079C0D8 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C2F48BE02F2907080079C0D8 /* entitlements.plist in Resources */,
+				C2F48BB62F2905A20079C0D8 /* LaunchScreen.storyboard in Resources */,
+				C2F48BB32F2905A20079C0D8 /* Assets.xcassets in Resources */,
+				C2F48BB12F2905A00079C0D8 /* Main.storyboard in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		C2F48B9F2F2905A00079C0D8 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C2F48BAE2F2905A00079C0D8 /* ViewController.m in Sources */,
+				C2F48BA82F2905A00079C0D8 /* AppDelegate.m in Sources */,
+				C2F48BB92F2905A20079C0D8 /* main.m in Sources */,
+				C2F48BAB2F2905A00079C0D8 /* SceneDelegate.m in Sources */,
+				C2F48BDF2F2907080079C0D8 /* Window.m in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+				AA100000052F30000079C0D8 /* OverlayTouchWindow.m in Sources */,
+				AA100000062F30000079C0D8 /* BuildBallController.m in Sources */,
+				AA100000072F30000079C0D8 /* FrameGrabber.m in Sources */,
+				AA100000082F30000079C0D8 /* TripleTapMonitor.m in Sources */,
+				AA100000092F30000079C0D8 /* ServerClient.m in Sources */,
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXVariantGroup section */
+		C2F48BAF2F2905A00079C0D8 /* Main.storyboard */ = {
+			isa = PBXVariantGroup;
+			children = (
+				C2F48BB02F2905A00079C0D8 /* Base */,
+			);
+			name = Main.storyboard;
+			sourceTree = "<group>";
+		};
+		C2F48BB42F2905A20079C0D8 /* LaunchScreen.storyboard */ = {
+			isa = PBXVariantGroup;
+			children = (
+				C2F48BB52F2905A20079C0D8 /* Base */,
+			);
+			name = LaunchScreen.storyboard;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
+
+/* Begin XCBuildConfiguration section */
+		C2F48BBA2F2905A20079C0D8 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.2;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+			};
+			name = Debug;
+		};
+		C2F48BBB2F2905A20079C0D8 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.2;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		C2F48BBD2F2905A20079C0D8 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				CODE_SIGNING_ALLOWED = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = LocalBuildBallApp/Info.plist;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchStoryboardName = LaunchScreen;
+				INFOPLIST_KEY_UIMainStoryboardFile = Main;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 14.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/LocalBuildBallApp/FrontBoard",
+				);
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/LocalBuildBallApp/FrontBoard",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.localbuildagent.ball;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		C2F48BBE2F2905A20079C0D8 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				CODE_SIGNING_ALLOWED = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = LocalBuildBallApp/Info.plist;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchStoryboardName = LaunchScreen;
+				INFOPLIST_KEY_UIMainStoryboardFile = Main;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 14.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/LocalBuildBallApp/FrontBoard",
+				);
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/LocalBuildBallApp/FrontBoard",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.localbuildagent.ball;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		C2F48B9E2F2905A00079C0D8 /* Build configuration list for PBXProject "LocalBuildBall" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C2F48BBA2F2905A20079C0D8 /* Debug */,
+				C2F48BBB2F2905A20079C0D8 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C2F48BBC2F2905A20079C0D8 /* Build configuration list for PBXNativeTarget "LocalBuildBall" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C2F48BBD2F2905A20079C0D8 /* Debug */,
+				C2F48BBE2F2905A20079C0D8 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = C2F48B9B2F2905A00079C0D8 /* Project object */;
+}

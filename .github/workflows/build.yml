@@ -1,0 +1,26 @@
+name: Build LocalBuildBall IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install ldid
+        run: brew install ldid
+
+      - name: Build and pseudo-sign IPA
+        run: chmod +x build-ipa.sh && ./build-ipa.sh
+
+      - name: Upload installable IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: LocalBuildBall-ipa
+          path: LocalBuildBall.ipa
+          if-no-files-found: error
