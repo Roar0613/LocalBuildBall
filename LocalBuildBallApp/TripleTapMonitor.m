@@ -8,6 +8,7 @@ static void LBHIDTapCallback(void *context, void *sender, IOHIDEventRef event) {
 }
 
 @interface TripleTapMonitor ()
+- (void)handleHIDEvent:(IOHIDEventRef)event;
 @property (nonatomic, assign) IOHIDEventSystemClientRef client;
 @property (nonatomic, strong) NSMutableArray<NSNumber *> *tapTimes;
 @property (nonatomic, assign) CFTimeInterval lastAcceptedTap;
