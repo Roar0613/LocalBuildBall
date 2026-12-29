@@ -76,11 +76,11 @@
 				C2F48BDE2F2907080079C0D8 /* RunningBoardServices.tbd in Frameworks */,
 				C2F48BDC2F2907070079C0D8 /* FrontBoard.tbd in Frameworks */,
 				C2F48BDD2F2907070079C0D8 /* FrontBoardServices.tbd in Frameworks */,
+				AA400000062F30000079C0D8 /* Photos.framework in Frameworks */,
+				AA400000072F30000079C0D8 /* IOKit.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-				AA400000062F30000079C0D8 /* Photos.framework in Frameworks */,
-				AA400000072F30000079C0D8 /* IOKit.framework in Frameworks */,
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -212,14 +212,14 @@
 				C2F48BB92F2905A20079C0D8 /* main.m in Sources */,
 				C2F48BAB2F2905A00079C0D8 /* SceneDelegate.m in Sources */,
 				C2F48BDF2F2907080079C0D8 /* Window.m in Sources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 				AA400000012F30000079C0D8 /* OverlayTouchWindow.m in Sources */,
 				AA400000022F30000079C0D8 /* BuildBallController.m in Sources */,
 				AA400000032F30000079C0D8 /* FrameGrabber.m in Sources */,
 				AA400000042F30000079C0D8 /* TripleTapMonitor.m in Sources */,
 				AA400000052F30000079C0D8 /* ServerClient.m in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXVariantGroup section */
