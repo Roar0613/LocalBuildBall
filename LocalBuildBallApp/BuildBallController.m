@@ -51,6 +51,7 @@ static NSTimeInterval const kCaptureHideDelay = 0.12; // 抓帧前让本球隐�
 @property (nonatomic, assign) CGPoint centerOrigin;  // 容器坐标
 @property (nonatomic, strong, nullable) NSTimer *longTimer;
 @property (nonatomic, strong) UIView *spinner;
+@property (nonatomic, strong) UIView *statusDot;
 @property (nonatomic, copy) void (^onTap)(void);
 @property (nonatomic, copy) void (^onLongPress)(void);
 @property (nonatomic, copy) void (^onMove)(CGPoint containerCenter);
@@ -118,8 +119,25 @@ static NSTimeInterval const kCaptureHideDelay = 0.12; // 抓帧前让本球隐�
         _spinner.layer.cornerRadius = 6.0;
         _spinner.hidden = YES;
         [self addSubview:_spinner];
+
+        // 抓帧结果点：成功绿 / 失败红，2.5 秒自动消失（无文字、不弹窗）
+        _statusDot = [[UIView alloc] initWithFrame:CGRectMake(s - 14.0, s - 14.0, 11.0, 11.0)];
+        _statusDot.userInteractionEnabled = NO;
+        _statusDot.layer.cornerRadius = 5.5;
+        _statusDot.hidden = YES;
+        [self addSubview:_statusDot];
     }
     return self;
+}
+
+- (void)showResultDot:(BOOL)success {
+    self.statusDot.backgroundColor = success ? [UIColor systemGreenColor] : [UIColor systemRedColor];
+    self.statusDot.hidden = NO;
+    [self bringSubviewToFront:self.statusDot];
+    __weak typeof(self) weak = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        weak.statusDot.hidden = YES;
+    });
 }
 
 - (void)setBusy:(BOOL)busy {
@@ -511,8 +529,23 @@ static NSTimeInterval const kCaptureHideDelay = 0.12; // 抓帧前让本球隐�
     });
 }
 
+/// 抓取状态持久化（App 设置页显示最近一次结果），不打扰游戏、不弹窗。
+- (void)noteCaptureStatus:(NSString *)text {
+    static NSDateFormatter *fmt = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        fmt = [[NSDateFormatter alloc] init];
+        fmt.dateFormat = @"HH:mm:ss";
+    });
+    [[NSUserDefaults standardUserDefaults] setObject:
+        [NSString stringWithFormat:@"%@ %@", [fmt stringFromDate:[NSDate date]], text]
+        forKey:@"LBBLastCaptureStatus"];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
 /// 静默抓取：不弹卡片、不出文字、不写不删相册；抓到的帧直接上传服务器，
-/// 识别与推荐全部在网站/服务端完成。球上只亮一个很小的忙碌圆点。
+/// 识别与推荐全部在网站/服务端完成。球上只亮一个很小的忙碌圆点，
+/// 结束时绿点=成功 / 红点=失败，详情在 App 设置页「最近一次抓取」查看。
 - (void)captureTapped {
     if (self.busy) return;
     self.busy = YES;
@@ -531,8 +564,6 @@ static NSTimeInterval const kCaptureHideDelay = 0.12; // 抓帧前让本球隐�
             if (!s2) return;
             if (s2.ballHidden) {
                 s2.ball.hidden = YES;
-                s2.busy = NO;
-                [s2.ball setBusy:NO];
             } else {
                 // 先恢复球显示，再静默上传（上传过程不阻塞界面、不弹任何信息）
                 s2.ball.hidden = NO;
@@ -541,8 +572,12 @@ static NSTimeInterval const kCaptureHideDelay = 0.12; // 抓帧前让本球隐�
                 NSLog(@"[LocalBuildBall] 静默抓帧失败：%@", error.localizedDescription ?: @"unknown");
                 s2.busy = NO;
                 [s2.ball setBusy:NO];
+                [s2.ball showResultDot:NO];
+                [s2 noteCaptureStatus:[NSString stringWithFormat:@"✗ 抓帧失败：%@", error.localizedDescription ?: @"未知原因"]];
                 return;
             }
+            [s2 noteCaptureStatus:[NSString stringWithFormat:@"✓ 已抓帧（%@，%luKB）→ 上传中…",
+                                   method ?: @"?", (unsigned long)(jpeg.length / 1024)]];
             [ServerClient analyzeFrame:jpeg completion:^(NSDictionary *json, NSError *srvError) {
                 BuildBallController *s3 = weak;
                 if (!s3) return;
@@ -550,8 +585,14 @@ static NSTimeInterval const kCaptureHideDelay = 0.12; // 抓帧前让本球隐�
                 [s3.ball setBusy:NO];
                 if (srvError) {
                     NSLog(@"[LocalBuildBall] 静默上传失败：%@", srvError.localizedDescription ?: @"unknown");
+                    [s3.ball showResultDot:NO];
+                    [s3 noteCaptureStatus:[NSString stringWithFormat:@"✗ 上传失败：%@（请检查设置页服务器地址、确认房间未被关闭）",
+                                           srvError.localizedDescription ?: @"未知"]];
                 } else {
                     NSLog(@"[LocalBuildBall] 已静默上传当前帧（%@），结果已写入网站房间", method ?: @"unknown");
+                    [s3.ball showResultDot:YES];
+                    [s3 noteCaptureStatus:[NSString stringWithFormat:@"✓ 抓帧+上传成功（%@，%luKB）→ 打开网页点「刷新」查看",
+                                           method ?: @"?", (unsigned long)(jpeg.length / 1024)]];
                 }
             }];
         }];

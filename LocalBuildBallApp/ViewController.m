@@ -10,6 +10,7 @@
 @property (nonatomic, strong) UILabel *roomCodeLabel;
 @property (nonatomic, strong) UITextField *serverField;
 @property (nonatomic, strong) UILabel *statusLabel;
+@property (nonatomic, strong) UILabel *captureLabel;
 @property (nonatomic, strong, nullable) NSTimer *statusTimer;
 @end
 
@@ -107,6 +108,18 @@
     self.statusLabel.textColor = [UIColor secondaryLabelColor];
     self.statusLabel.numberOfLines = 0;
     [self.view addSubview:self.statusLabel];
+
+    UILabel *capTitle = [[UILabel alloc] initWithFrame:CGRectMake(x, 636, w, 22)];
+    capTitle.text = @"最近一次抓取（悬浮球菜单 → 抓取当前帧）";
+    capTitle.font = [UIFont boldSystemFontOfSize:14];
+    capTitle.textColor = [UIColor labelColor];
+    [self.view addSubview:capTitle];
+
+    self.captureLabel = [[UILabel alloc] initWithFrame:CGRectMake(x, 662, w, 72)];
+    self.captureLabel.font = [UIFont systemFontOfSize:12.5];
+    self.captureLabel.textColor = [UIColor secondaryLabelColor];
+    self.captureLabel.numberOfLines = 0;
+    [self.view addSubview:self.captureLabel];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -130,10 +143,14 @@
 }
 
 - (void)refreshStatus {
-    AppDelegate *app = (AppDelegate *)[UIApplication sharedApplication].delegate;
+    AppDelegate *app = (AppDelegate *)[[UIApplication sharedApplication] delegate];
     if (self.statusLabel.text.length &&
         ([self.statusLabel.text hasPrefix:@"已保存"] || [self.statusLabel.text hasPrefix:@"正在回到桌面"])) return;
     self.statusLabel.text = [NSString stringWithFormat:@"%@\n本机房间码：%@", [app overlayDiagnosticText], [ServerClient roomDisplayCode]];
+
+    // 抓取状态始终跟随最新值（包括失败原因），方便回到 App 时定位问题
+    NSString *cap = [[NSUserDefaults standardUserDefaults] stringForKey:@"LBBLastCaptureStatus"];
+    self.captureLabel.text = cap.length ? cap : @"暂无记录：点悬浮球菜单「抓取当前帧」后，这里会显示抓帧通道、大小与上传结果。";
 }
 
 - (void)saveTapped {
