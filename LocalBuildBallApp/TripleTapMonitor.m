@@ -2,17 +2,17 @@
 #import "IOHIDPrivate.h"
 #import <UIKit/UIKit.h>
 
-static void LBHIDTapCallback(void *context, void *sender, IOHIDEventRef event) {
-    TripleTapMonitor *monitor = (__bridge TripleTapMonitor *)context;
-    [monitor handleHIDEvent:event];
-}
-
 @interface TripleTapMonitor ()
 - (void)handleHIDEvent:(IOHIDEventRef)event;
 @property (nonatomic, assign) IOHIDEventSystemClientRef client;
 @property (nonatomic, strong) NSMutableArray<NSNumber *> *tapTimes;
 @property (nonatomic, assign) CFTimeInterval lastAcceptedTap;
 @end
+
+static void LBHIDTapCallback(void *context, void *sender, IOHIDEventRef event) {
+    TripleTapMonitor *monitor = (__bridge TripleTapMonitor *)context;
+    [monitor handleHIDEvent:event];
+}
 
 @implementation TripleTapMonitor
 
