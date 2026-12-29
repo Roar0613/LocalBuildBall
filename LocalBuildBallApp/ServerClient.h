@@ -15,6 +15,12 @@ NS_ASSUME_NONNULL_BEGIN
 /// iPad 轮询：是否有网站正在请求进入本机房间。
 + (void)fetchPendingPairing:(void (^)(NSDictionary * _Nullable request, NSError * _Nullable error))completion;
 
+/// 房间心跳：App 存活期间定时调用，停止心跳后服务器会销毁该房间。
++ (void)heartbeatRoomWithCompletion:(void (^ _Nullable)(BOOL ok))completion;
+
+/// App 退出时主动关闭房间：服务器立即销毁房间、配对状态与对局数据。
++ (void)closeRoomWithCompletion:(void (^ _Nullable)(BOOL ok))completion;
+
 /// 本机对网站请求做出允许/拒绝决定。
 + (void)decidePairing:(NSString *)requestId approve:(BOOL)approve completion:(void (^)(BOOL ok))completion;
 

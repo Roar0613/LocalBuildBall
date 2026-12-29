@@ -30,7 +30,7 @@
     [self.view addSubview:title];
 
     UILabel *hint = [[UILabel alloc] initWithFrame:CGRectMake(x, 90, w, 100)];
-    hint.text = @"房间码每次启动随机生成。网站必须输入本机房间码并在本机点「允许」后才能进入房间。\n点击下方绿色按钮后，悬浮球才会出现并置于其他应用之上。点球 →「抓取当前帧」才会上传；长按球 1 秒隐藏，屏幕正中心三连击唤回。";
+    hint.text = @"房间码每次启动随机生成。网站必须输入本机房间码并在本机点「允许」后才能进入房间。\n点击下方绿色按钮后，悬浮球才会出现并置于其他应用之上。点球 →「抓取当前帧」才会上传；长按球隐藏，屏幕正中心三连击唤回。\n退出本 App 或结束进程后，房间与数据会自动销毁，网页会回到输入房间码界面。";
     hint.font = [UIFont systemFontOfSize:12.5];
     hint.textColor = [UIColor secondaryLabelColor];
     hint.numberOfLines = 0;
@@ -151,6 +151,12 @@
 - (BOOL)textFieldShouldReturn:(UITextField *)textField {
     [self dismissKeyboard];
     [self saveTapped];
+    return YES;
+}
+
+- (BOOL)textFieldShouldBeginEditing:(UITextField *)textField {
+    // 悬浮窗持有 key 时，输入前把主窗口重新设为 key，保证键盘正常弹出
+    [self.view.window makeKeyAndVisible];
     return YES;
 }
 

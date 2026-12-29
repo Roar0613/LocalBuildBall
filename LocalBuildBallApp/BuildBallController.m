@@ -165,8 +165,9 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
         CGPoint center = CGPointMake(self.centerOriginCanvas.x + dx, self.centerOriginCanvas.y + dy);
         CGFloat half = kBallSize / 2.0 + 4.0;
         CGSize bounds = self.canvasSize;
+        // 画布本身已扣除底部 Home Indicator 区域，球可拖到画布任意位置
         center.x = MIN(MAX(center.x, half), MAX(half, bounds.width - half));
-        center.y = MIN(MAX(center.y, half), MAX(half, bounds.height - half - kBottomSafe));
+        center.y = MIN(MAX(center.y, half), MAX(half, bounds.height - half));
         self.canvasCenter = center;
         if (self.onMove) self.onMove(center);
     }
@@ -234,6 +235,10 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
 
 - (CGSize)currentCanvasSize {
     UIWindow *win = self.hostWindow;
+    if (win.windowScene) {
+        CGSize s = win.windowScene.coordinateSpace.bounds.size;
+        if (s.width > 1 && s.height > 1) return s;
+    }
     if (win) {
         CGSize s = win.bounds.size;
         if (s.width > 1 && s.height > 1) return s;
@@ -245,6 +250,14 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
 
 - (void)attachToWindow:(UIWindow *)window {
     self.hostWindow = window;
+    // 关键：挂到 rootViewController.view 内部（与 edgevolume 一致）。
+    // 如果直接 addSubview 到 UIWindow，根视图会盖在上面导致 hitTest 全部落到根视图而被穿透，
+    // 表现为“球能看见但拖动/点击/长按全部无反应”。
+    UIView *host = window.rootViewController.view ?: window;
+    if (window.rootViewController) {
+        host.frame = window.bounds;
+        host.backgroundColor = [UIColor clearColor];
+    }
     self.canvasSize = [self currentCanvasSize];
     self.container.frame = CGRectMake(0, 0, self.canvasSize.width, self.canvasSize.height);
     // 初始不显示悬浮球：只有用户点击设置页「显示悬浮球并切到后台」后才显示
@@ -253,7 +266,7 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
     self.menu.hidden = YES;
     self.card.hidden = YES;
     self.pairPanel.hidden = YES;
-    [window addSubview:self.container];
+    [host addSubview:self.container];
     [self restorePosition];
 }
 
@@ -263,7 +276,7 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
     CGFloat half = kBallSize / 2.0 + 4.0;
     CGSize size = self.canvasSize;
     center.x = MIN(MAX(center.x, half), MAX(half, size.width - half));
-    center.y = MIN(MAX(center.y, half), MAX(half, size.height - half - kBottomSafe));
+    center.y = MIN(MAX(center.y, half), MAX(half, size.height - half));
     return center;
 }
 
@@ -527,7 +540,11 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
 }
 
 - (void)quitTapped {
-    exit(0);
+    // 交给 AppDelegate 通知服务器销毁房间后再退出；兜底 1 秒后强制结束
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"LBQuitRequestedNotification" object:nil];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        exit(0);
+    });
 }
 
 - (void)captureTapped {

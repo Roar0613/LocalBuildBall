@@ -47,6 +47,7 @@ NSString *const LBFloatingSceneIdentifier = @"localbuild.ball";
 @property (nonatomic, copy, nullable) NSString *activePairRequestId;
 @property (nonatomic, copy, nullable) NSString *handledPairRequestId;
 @property (nonatomic, strong, nullable) NSTimer *keepAliveWatchdog;
+@property (nonatomic, strong, nullable) NSTimer *heartbeatTimer;
 @property (nonatomic, assign) BOOL keepAliveWanted;
 @property (nonatomic, copy, nullable) NSString *sceneCreateError;
 @end
@@ -105,8 +106,9 @@ extern void FBSystemShellInitialize(id block);
     self.ballController.onRevealed = ^{
         AppDelegate *strong = weakSelf;
         if (!strong) return;
-        // 只有真正显示悬浮球时才显示悬浮窗
-        if (strong.overlayWindowIsTouch) strong.overlayWindowIsTouch.hidden = NO;
+        // 只有真正显示悬浮球时才显示悬浮窗；必须 makeKeyAndVisible，否则 FBScene 窗口收不到触摸
+        UIWindow *overlay = strong.overlayWindowIsTouch;
+        if (overlay) [overlay makeKeyAndVisible];
         [strong.tapMonitor stop];
     };
     self.tapMonitor.onTripleTap = ^{
@@ -138,7 +140,46 @@ extern void FBSystemShellInitialize(id block);
         });
     });
     [self startPairingWatch];
+    // 房间生命周期：App 存活期间持续心跳；退出时主动关闭房间，网页端自动回到房间码配对界面
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(handleQuitRequested:)
+                                                 name:@"LBQuitRequestedNotification"
+                                               object:nil];
+    [self startRoomHeartbeat];
     return YES;
+}
+
+#pragma mark - Room heartbeat / close
+
+- (void)startRoomHeartbeat {
+    [ServerClient heartbeatRoomWithCompletion:nil];
+    if (self.heartbeatTimer) return;
+    __weak typeof(self) weakSelf = self;
+    self.heartbeatTimer = [NSTimer scheduledTimerWithTimeInterval:2.5 repeats:YES block:^(NSTimer * _Nonnull timer) {
+        AppDelegate *strong = weakSelf;
+        if (!strong) return;
+        [ServerClient heartbeatRoomWithCompletion:nil];
+    }];
+    self.heartbeatTimer.tolerance = 0.5;
+}
+
+- (void)stopRoomHeartbeat {
+    [self.heartbeatTimer invalidate];
+    self.heartbeatTimer = nil;
+}
+
+- (void)handleQuitRequested:(NSNotification *)note {
+    [self stopRoomHeartbeat];
+    // 通知服务器立即销毁房间（配对状态 + 对局数据），最多等 0.6 秒后退出进程
+    [ServerClient closeRoomWithCompletion:nil];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        exit(0);
+    });
+}
+
+- (void)applicationWillTerminate:(UIApplication *)application {
+    [self stopRoomHeartbeat];
+    [ServerClient closeRoomWithCompletion:nil];
 }
 
 #pragma mark - Floating ball lifecycle
@@ -149,12 +190,26 @@ extern void FBSystemShellInitialize(id block);
     // 初始保持隐藏：用户点「显示悬浮球并切到后台」后才显示悬浮球，避免设置页阶段就出现球
     overlayWindow.hidden = YES;
     [[NSNotificationCenter defaultCenter] postNotificationName:@"LBOverlayStatusChangedNotification" object:nil];
+    if (self.pendingReveal) {
+        self.pendingReveal = NO;
+        __weak typeof(self) weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf requestShowFloatingBall];
+        });
+    }
 }
 
 - (void)requestShowFloatingBall {
     // 用户明确点击按钮后才显示悬浮窗与悬浮球，然后请 SpringBoard 回桌面
     [self startKeepAlive];
-    self.overlayWindowIsTouch.hidden = NO;
+    UIWindow *overlay = self.overlayWindowIsTouch;
+    if (!overlay) {
+        // 悬浮场景还没连接好：记下来，连接完成回调里自动补执行
+        self.pendingReveal = YES;
+        return;
+    }
+    // 与参考实现 edgevolume 一致：可触摸的悬浮窗必须 makeKeyAndVisible 才能接收触摸
+    [overlay makeKeyAndVisible];
     [self.ballController revealBall];
     [self returnToHomeScreen];
     [[NSNotificationCenter defaultCenter] postNotificationName:@"LBOverlayStatusChangedNotification" object:nil];

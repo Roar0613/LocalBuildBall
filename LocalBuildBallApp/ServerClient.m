@@ -66,6 +66,35 @@ static NSString *gSessionRoom = nil;
     }] resume];
 }
 
++ (void)postRoomLifecycle:(NSString *)path completion:(void (^)(BOOL))completion {
+    NSString *urlString = [NSString stringWithFormat:@"%@%@?room=%@", [self baseURL], path, [self roomCode]];
+    NSURL *url = [NSURL URLWithString:urlString];
+    if (!url) {
+        if (completion) completion(NO);
+        return;
+    }
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
+    req.HTTPMethod = @"POST";
+    req.timeoutInterval = [path isEqualToString:@"/api/room/close"] ? 3 : 5;
+    req.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+    [[[NSURLSession sharedSession] dataTaskWithRequest:req
+                                     completionHandler:^(NSData * _Nullable data, NSURLResponse * _Nullable response, NSError * _Nullable error) {
+        NSHTTPURLResponse *http = (NSHTTPURLResponse *)response;
+        BOOL ok = !error && http.statusCode == 200;
+        if (completion) {
+            dispatch_async(dispatch_get_main_queue(), ^{ completion(ok); });
+        }
+    }] resume];
+}
+
++ (void)heartbeatRoomWithCompletion:(void (^)(BOOL))completion {
+    [self postRoomLifecycle:@"/api/room/heartbeat" completion:completion];
+}
+
++ (void)closeRoomWithCompletion:(void (^)(BOOL))completion {
+    [self postRoomLifecycle:@"/api/room/close" completion:completion];
+}
+
 + (void)fetchPendingPairing:(void (^)(NSDictionary * _Nullable, NSError * _Nullable))completion {
     NSString *urlString = [NSString stringWithFormat:@"%@/api/room/pair/pending?room=%@",
                            [self baseURL], [self roomCode]];
