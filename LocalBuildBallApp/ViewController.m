@@ -28,19 +28,19 @@
     title.textColor = [UIColor labelColor];
     [self.view addSubview:title];
 
-    UILabel *hint = [[UILabel alloc] initWithFrame:CGRectMake(x, 90, w, 74)];
-    hint.text = @"房间码每次启动随机生成。网站必须输入本机房间码并在本机点「允许」后才能进入房间。填好服务器地址后点下方绿色按钮：本页退到后台，屏幕只留悬浮球。\n点球 →「抓取当前帧」才会上传；长按球 1 秒隐藏，屏幕正中心三连击唤回。";
+    UILabel *hint = [[UILabel alloc] initWithFrame:CGRectMake(x, 90, w, 100)];
+    hint.text = @"房间码每次启动随机生成。网站必须输入本机房间码并在本机点「允许」后才能进入房间。悬浮球在屏幕右侧常驻，并始终位于其他应用上层。\n点绿色按钮回到桌面，悬浮球会留在屏幕上；点球 →「抓取当前帧」才会上传；长按球 1 秒隐藏，屏幕正中心三连击唤回。";
     hint.font = [UIFont systemFontOfSize:12.5];
     hint.textColor = [UIColor secondaryLabelColor];
     hint.numberOfLines = 0;
     [self.view addSubview:hint];
 
-    UILabel *roomTitle = [[UILabel alloc] initWithFrame:CGRectMake(x, 176, w, 22)];
+    UILabel *roomTitle = [[UILabel alloc] initWithFrame:CGRectMake(x, 200, w, 22)];
     roomTitle.text = @"本机房间码（每次启动随机生成）";
     roomTitle.font = [UIFont boldSystemFontOfSize:14];
     [self.view addSubview:roomTitle];
 
-    self.roomCodeLabel = [[UILabel alloc] initWithFrame:CGRectMake(x, 202, w, 64)];
+    self.roomCodeLabel = [[UILabel alloc] initWithFrame:CGRectMake(x, 226, w, 64)];
     self.roomCodeLabel.text = [ServerClient roomDisplayCode];
     self.roomCodeLabel.font = [UIFont monospacedSystemFontOfSize:38 weight:UIFontWeightBold];
     self.roomCodeLabel.textAlignment = NSTextAlignmentCenter;
@@ -52,19 +52,19 @@
     self.roomCodeLabel.clipsToBounds = YES;
     [self.view addSubview:self.roomCodeLabel];
 
-    UILabel *roomNote = [[UILabel alloc] initWithFrame:CGRectMake(x, 272, w, 36)];
+    UILabel *roomNote = [[UILabel alloc] initWithFrame:CGRectMake(x, 296, w, 36)];
     roomNote.text = @"网页输入上面房间码 → 本机弹出确认框 → 点「允许」后网页才能进入该房间并读取数据。";
     roomNote.font = [UIFont systemFontOfSize:12.5];
     roomNote.textColor = [UIColor secondaryLabelColor];
     roomNote.numberOfLines = 0;
     [self.view addSubview:roomNote];
 
-    UILabel *serverTitle = [[UILabel alloc] initWithFrame:CGRectMake(x, 320, w, 22)];
+    UILabel *serverTitle = [[UILabel alloc] initWithFrame:CGRectMake(x, 344, w, 22)];
     serverTitle.text = @"分析服务器地址";
     serverTitle.font = [UIFont boldSystemFontOfSize:14];
     [self.view addSubview:serverTitle];
 
-    self.serverField = [[UITextField alloc] initWithFrame:CGRectMake(x, 346, w, 44)];
+    self.serverField = [[UITextField alloc] initWithFrame:CGRectMake(x, 370, w, 44)];
     self.serverField.text = [ServerClient baseURL];
     self.serverField.borderStyle = UITextBorderStyleRoundedRect;
     self.serverField.keyboardType = UIKeyboardTypeURL;
@@ -80,7 +80,7 @@
     [self.view addGestureRecognizer:dismiss];
 
     UIButton *save = [UIButton buttonWithType:UIButtonTypeSystem];
-    save.frame = CGRectMake(x, 404, w, 44);
+    save.frame = CGRectMake(x, 428, w, 44);
     save.backgroundColor = [UIColor systemBlueColor];
     save.layer.cornerRadius = 10;
     [save setTitle:@"保存服务器地址" forState:UIControlStateNormal];
@@ -89,7 +89,7 @@
     [self.view addSubview:save];
 
     UIButton *reveal = [UIButton buttonWithType:UIButtonTypeSystem];
-    reveal.frame = CGRectMake(x, 456, w, 44);
+    reveal.frame = CGRectMake(x, 480, w, 44);
     reveal.backgroundColor = [UIColor systemGreenColor];
     reveal.layer.cornerRadius = 10;
     [reveal setTitle:@"显示悬浮球并切到后台" forState:UIControlStateNormal];
@@ -97,7 +97,7 @@
     [reveal addTarget:self action:@selector(revealTapped) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:reveal];
 
-    self.statusLabel = [[UILabel alloc] initWithFrame:CGRectMake(x, 510, w, 54)];
+    self.statusLabel = [[UILabel alloc] initWithFrame:CGRectMake(x, 536, w, 88)];
     self.statusLabel.font = [UIFont systemFontOfSize:12.5];
     self.statusLabel.textColor = [UIColor secondaryLabelColor];
     self.statusLabel.numberOfLines = 0;
@@ -126,7 +126,8 @@
 
 - (void)refreshStatus {
     AppDelegate *app = (AppDelegate *)[UIApplication sharedApplication].delegate;
-    if (self.statusLabel.text.length && [self.statusLabel.text hasPrefix:@"已保存"]) return;
+    if (self.statusLabel.text.length &&
+        ([self.statusLabel.text hasPrefix:@"已保存"] || [self.statusLabel.text hasPrefix:@"正在回到桌面"])) return;
     self.statusLabel.text = [NSString stringWithFormat:@"%@\n本机房间码：%@", [app overlayDiagnosticText], [ServerClient roomDisplayCode]];
 }
 
@@ -154,7 +155,7 @@
     if (address.length) [ServerClient setBaseURL:address];
 
     AppDelegate *app = (AppDelegate *)[UIApplication sharedApplication].delegate;
-    self.statusLabel.text = [NSString stringWithFormat:@"正在显示悬浮球并切到后台…\n%@", [app overlayDiagnosticText]];
+    self.statusLabel.text = @"正在回到桌面…若 1 秒后仍停在本页，请直接按 Home 键：悬浮球会保留在其他应用之上。";
     [app requestShowFloatingBall];
 }
 

@@ -48,7 +48,6 @@ NSString *const LBFloatingSceneIdentifier = @"localbuild.ball";
 @property (nonatomic, copy, nullable) NSString *handledPairRequestId;
 @property (nonatomic, strong, nullable) NSTimer *keepAliveWatchdog;
 @property (nonatomic, assign) BOOL keepAliveWanted;
-@property (nonatomic, assign) BOOL activating;
 @property (nonatomic, copy, nullable) NSString *sceneCreateError;
 @end
 
@@ -107,11 +106,12 @@ extern void FBSystemShellInitialize(id block);
     };
 
     [self installAudioSessionObservers];
+    // 启动即开启静音保活：这样「回桌面」之后进程不会被系统挂起，悬浮球始终可点。
+    [self startKeepAlive];
 
     // 系统 Shell 注册必须在 didFinishLaunching 阶段完成（与参考项目一致）。
-    // 浮窗 scene 必须在 Shell 回调里直接创建（不要在按钮回调里、也不要在主线程上创建）：
-    // 主线程同步等待本进程 UIScene 连接会死锁，表现就是「点按钮后不出球且整个 App 卡死」。
-    // 参考项目 edgevolume / SysView 都是在这个回调里直接创建 scene。
+    // 浮窗 scene 在 Shell 回调里直接创建：主线程同步等待本进程 UIScene 连接会死锁。
+    // 参照 edgevolume：悬浮场景启动即建好，用户点按钮不需要再等场景连接。
     FBSystemShellInitialize(^(id a){
         AppDelegate *strong = weakSelf;
         if (!strong) return;
@@ -126,10 +126,6 @@ extern void FBSystemShellInitialize(id block);
             if (!s) return;
             if (binder && !s.floatingSceneBinder) s.floatingSceneBinder = binder;
             s.shellReady = YES;
-            if (s.pendingReveal && s.overlaySceneConnected) {
-                s.pendingReveal = NO;
-                [s activateFloatingBall];
-            }
             [[NSNotificationCenter defaultCenter] postNotificationName:@"LBOverlayStatusChangedNotification" object:nil];
         });
     });
@@ -142,84 +138,56 @@ extern void FBSystemShellInitialize(id block);
 - (void)overlaySceneDidConnect:(UIWindow *)overlayWindow {
     self.overlayWindowIsTouch = overlayWindow;
     self.overlaySceneConnected = YES;
-    // 初始保持隐藏：只有用户点「显示悬浮球并切到后台」才显示，
-    // 平时不抢设置页的触摸、键盘与底部手势。
-    overlayWindow.hidden = YES;
-    if (self.pendingReveal) {
-        self.pendingReveal = NO;
-        [self activateFloatingBall];
-    }
+    // 悬浮球随悬浮场景连接即显示（参照 edgevolume）：它本身是 SpringBoard 托管的前台场景，
+    // 窗口只包住球那一小块，不需要任何「显示/切换」逻辑，打开 App 就能看到，退后台继续存在。
     [[NSNotificationCenter defaultCenter] postNotificationName:@"LBOverlayStatusChangedNotification" object:nil];
 }
 
 - (void)requestShowFloatingBall {
-    if (self.overlaySceneConnected && self.overlayWindowIsTouch) {
-        [self activateFloatingBall];
-    } else {
-        self.pendingReveal = YES;
-    }
+    // 球已经在顶层悬浮场景里了；这里只需要确保保活，然后请 SpringBoard 回桌面。
+    [self startKeepAlive];
+    [self.ballController revealBall];
+    [self returnToHomeScreen];
     [[NSNotificationCenter defaultCenter] postNotificationName:@"LBOverlayStatusChangedNotification" object:nil];
 }
 
-- (void)activateFloatingBall {
-    if (self.activating) return;
-    UIWindow *overlay = self.overlayWindowIsTouch;
-    if (!self.overlaySceneConnected || !overlay) return;
-    self.activating = YES;
-
-    // 先把静音保活会话建立起来，再离开前台。
-    // 没有后台运行资格时进程会被系统挂起，悬浮球会“冻住/点不动”。
-    [self startKeepAlive];
-
-    overlay.hidden = NO;
-    [overlay makeKeyAndVisible];
-    [self.ballController revealBall];
-
-    __weak typeof(self) weakSelf = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        AppDelegate *s = weakSelf;
-        if (!s) return;
-        [s returnToHomeScreen];
-        s.activating = NO;
-    });
-}
-
 - (void)returnToHomeScreen {
-    UIApplication *app = [UIApplication sharedApplication];
-    // 私有 -[UIApplication suspend]：等价于按 Home 键，把主 App 动画切到后台；
-    // 进程靠静音音频保活，前景 FBScene 的悬浮球继续显示并可交互。
-    SEL suspendSel = NSSelectorFromString(@"suspend");
-    if ([app respondsToSelector:suspendSel]) {
-        @try {
-            ((void (*)(id, SEL))objc_msgSend)(app, suspendSel);
-        } @catch (NSException *exception) {
-            // 吞掉异常，避免把“切后台”变成闪退。
-        }
-    }
-    // 兜底：个别系统版本 suspend 不生效时，直接请求打开 SpringBoard（回主屏幕）。
-    __weak typeof(self) weakSelf = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.9 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        AppDelegate *s = weakSelf;
-        if (!s) return;
-        if (UIApplication.sharedApplication.applicationState == UIApplicationStateActive) {
-            [s launchSpringBoard];
-        }
+    // 不使用私有 -[UIApplication suspend]：它在 iPadOS 17 上会同步等待 SpringBoard 回执，
+    // 一旦回执异常主线程就被卡死（表现为「点按钮后 App 卡死」）。
+    // 改为请 SpringBoard 自己激活主屏幕，本 App 由系统正常切到后台，悬浮场景保留。
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self launchSpringBoard];
     });
 }
 
 - (void)launchSpringBoard {
     UIApplication *app = [UIApplication sharedApplication];
+    // 首选：-[UIApplication launchApplicationWithIdentifier:suspended:]
+    // 需要 com.apple.springboard.launchapplications 权限（entitlements 已包含）。
     SEL sel = NSSelectorFromString(@"launchApplicationWithIdentifier:suspended:");
-    if (![app respondsToSelector:sel]) return;
-    @try {
-        ((void (*)(id, SEL, NSString *, BOOL))objc_msgSend)(app, sel, @"com.apple.springboard", NO);
-    } @catch (NSException *exception) {
+    if ([app respondsToSelector:sel]) {
+        @try {
+            ((void (*)(id, SEL, NSString *, BOOL))objc_msgSend)(app, sel, @"com.apple.springboard", NO);
+            return;
+        } @catch (NSException *exception) {
+        }
+    }
+    // 次选：SpringBoardServices 的 SBSLaunchApplicationWithIdentifier
+    void *handle = dlopen("/System/Library/PrivateFrameworks/SpringBoardServices.framework/SpringBoardServices", RTLD_LAZY);
+    if (!handle) return;
+    typedef int (*SBSLaunchFn)(CFStringRef, Boolean);
+    SBSLaunchFn launch = (SBSLaunchFn)dlsym(handle, "SBSLaunchApplicationWithIdentifier");
+    if (launch) {
+        @try {
+            launch(CFSTR("com.apple.springboard"), false);
+        } @catch (NSException *exception) {
+        }
     }
 }
 
 - (NSString *)overlayDiagnosticText {
     if (self.overlaySceneConnected) {
-        return self.pendingReveal ? @"悬浮球场景已就绪，正在显示…" : @"悬浮球已就绪";
+        return @"悬浮球已显示在其他应用之上";
     }
     if (self.sceneCreateError.length) {
         return [NSString stringWithFormat:@"悬浮场景创建失败：%@\n请确认用巨魔安装且 entitlements 完整", self.sceneCreateError];
@@ -262,8 +230,8 @@ extern void FBSystemShellInitialize(id block);
         }];
     };
 
-    // 已进入悬浮球模式（球已显示）：在系统级浮窗里弹确认面板
-    if (self.overlaySceneConnected && self.overlayWindowIsTouch && !self.overlayWindowIsTouch.hidden) {
+    // App 在后台（悬浮球模式，屏幕上是游戏/桌面）：用悬浮场景里的确认面板
+    if (self.overlaySceneConnected && UIApplication.sharedApplication.applicationState != UIApplicationStateActive) {
         [self.ballController showPairRequest:requestId completion:decide];
         return;
     }

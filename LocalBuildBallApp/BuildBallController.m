@@ -4,16 +4,20 @@
 
 static CGFloat const kBallSize = 58.0;
 static CGFloat const kMenuWidth = 154.0;
+static CGFloat const kMenuHeight = 106.0;
 static CGFloat const kCardWidth = 292.0;
 static CGFloat const kCardHeight = 372.0;
 static CGFloat const kPairWidth = 306.0;
 static CGFloat const kPairHeight = 176.0;
+static CGFloat const kWindowPad = 10.0;          // 给球阴影/圆角留的边距
+static CGFloat const kBottomSafe = 28.0;         // 底部 Home Indicator 手势区，球不进入
 static NSTimeInterval const kLongPressHideSeconds = 1.0;
 
 #pragma mark - Container that lets empty areas pass touches through
 
-// 容器只负责摆放子视图；空白处 hitTest 必须返回 nil，
-// 否则浮窗会把整个屏幕的触摸都吞掉，下层游戏/桌面会点不动（用户感知就是“卡死”）。
+// 容器只负责摆放子视图；空白处 hitTest 返回 nil，
+// 再配合「悬浮窗只覆盖交互区域的小窗模式」，球以外的触摸 100% 穿透给下层游戏/桌面。
+// 全屏窗口 + hitTest 穿透在部分 iPadOS 版本上会失效（整个屏幕点不动）。
 @interface BallContainerView : UIView
 @end
 
@@ -29,13 +33,19 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
 @interface BuildBallView : UIView
 @property (nonatomic, assign) BOOL dragging;
 @property (nonatomic, assign) BOOL longPressed;
-@property (nonatomic, assign) CGPoint touchOrigin;
-@property (nonatomic, assign) CGPoint centerOrigin;
+@property (nonatomic, assign) CGPoint touchOriginCanvas;
+@property (nonatomic, assign) CGPoint centerOriginCanvas;
 @property (nonatomic, strong, nullable) NSTimer *longTimer;
+/// 球在画布（场景/屏幕）坐标系中的中心
+@property (nonatomic, assign) CGPoint canvasCenter;
+/// 画布尺寸（当前屏幕方向下的可用区域）
+@property (nonatomic, assign) CGSize canvasSize;
 @property (nonatomic, strong) UILabel *titleLabel;
 @property (nonatomic, strong) UIView *spinner;
 @property (nonatomic, copy) void (^onTap)(void);
 @property (nonatomic, copy) void (^onLongPress)(void);
+@property (nonatomic, copy) void (^onMove)(CGPoint canvasCenter);
+@property (nonatomic, copy) void (^onMoveEnd)(void);
 - (void)setBusy:(BOOL)busy;
 @end
 
@@ -93,11 +103,18 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
     }
 }
 
+/// 画布坐标 = 窗口原点 + 窗口内坐标（与 edgevolume 的换算方式一致）
+- (CGPoint)canvasPointForTouch:(UITouch *)touch {
+    CGPoint p = [touch locationInView:nil];
+    CGPoint origin = self.window ? self.window.frame.origin : CGPointZero;
+    return CGPointMake(p.x + origin.x, p.y + origin.y);
+}
+
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     [super touchesBegan:touches withEvent:event];
     UITouch *t = touches.anyObject;
-    self.touchOrigin = [t locationInView:self.superview];
-    self.centerOrigin = self.center;
+    self.touchOriginCanvas = [self canvasPointForTouch:t];
+    self.centerOriginCanvas = self.canvasCenter;
     self.dragging = NO;
     self.longPressed = NO;
     [self.longTimer invalidate];
@@ -114,21 +131,22 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     [super touchesMoved:touches withEvent:event];
     UITouch *t = touches.anyObject;
-    CGPoint p = [t locationInView:self.superview];
-    CGFloat dx = p.x - self.touchOrigin.x;
-    CGFloat dy = p.y - self.touchOrigin.y;
+    CGPoint p = [self canvasPointForTouch:t];
+    CGFloat dx = p.x - self.touchOriginCanvas.x;
+    CGFloat dy = p.y - self.touchOriginCanvas.y;
     if (!self.dragging && hypot(dx, dy) > 8.0) {
         self.dragging = YES;
         [self.longTimer invalidate];
         self.longTimer = nil;
     }
     if (self.dragging) {
-        CGPoint center = CGPointMake(self.centerOrigin.x + dx, self.centerOrigin.y + dy);
+        CGPoint center = CGPointMake(self.centerOriginCanvas.x + dx, self.centerOriginCanvas.y + dy);
         CGFloat half = kBallSize / 2.0 + 4.0;
-        CGSize bounds = self.superview.bounds.size;
-        center.x = MIN(MAX(center.x, half), bounds.width - half);
-        center.y = MIN(MAX(center.y, half), bounds.height - half);
-        self.center = center;
+        CGSize bounds = self.canvasSize;
+        center.x = MIN(MAX(center.x, half), MAX(half, bounds.width - half));
+        center.y = MIN(MAX(center.y, half), MAX(half, bounds.height - half - kBottomSafe));
+        self.canvasCenter = center;
+        if (self.onMove) self.onMove(center);
     }
 }
 
@@ -137,8 +155,7 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
     [self.longTimer invalidate];
     self.longTimer = nil;
     if (self.dragging) {
-        [[NSUserDefaults standardUserDefaults] setObject:NSStringFromCGPoint(self.center) forKey:@"LBBallCenter"];
-        [[NSUserDefaults standardUserDefaults] synchronize];
+        if (self.onMoveEnd) self.onMoveEnd();
     } else if (!self.longPressed && self.onTap) {
         self.onTap();
     }
@@ -162,10 +179,14 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
 @property (nonatomic, strong) UIView *menu;
 @property (nonatomic, strong) UIView *card;
 @property (nonatomic, strong) UILabel *cardLabel;
+@property (nonatomic, strong) UIScrollView *cardScroll;
 @property (nonatomic, strong) UIView *pairPanel;
 @property (nonatomic, strong) UILabel *pairMessage;
 @property (nonatomic, copy, nullable) NSString *pairRequestId;
 @property (nonatomic, copy, nullable) void (^pairCompletion)(BOOL approve);
+@property (nonatomic, weak, nullable) UIWindow *hostWindow;
+@property (nonatomic, assign) CGSize canvasSize;
+@property (nonatomic, assign) CGPoint ballCenter;   // 画布坐标
 @property (nonatomic, assign) BOOL ballHidden;
 @property (nonatomic, assign) BOOL busy;
 @end
@@ -177,7 +198,7 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
     if (self) {
         _container = [[BallContainerView alloc] initWithFrame:UIScreen.mainScreen.bounds];
         _container.backgroundColor = [UIColor clearColor];
-        _container.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        _canvasSize = UIScreen.mainScreen.bounds.size;
         [self buildBall];
         [self buildMenu];
         [self buildCard];
@@ -189,24 +210,135 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
 - (UIView *)containerView { return self.container; }
 - (BOOL)isHidden { return self.ballHidden; }
 
+- (CGSize)currentCanvasSize {
+    UIWindow *win = self.hostWindow;
+    if (win.windowScene) {
+        CGSize s = win.windowScene.coordinateSpace.bounds.size;
+        if (s.width > 1 && s.height > 1) return s;
+    }
+    CGSize s = UIScreen.mainScreen.bounds.size;
+    if (s.width > 1 && s.height > 1) return s;
+    return self.canvasSize;
+}
+
 - (void)attachToWindow:(UIWindow *)window {
+    self.hostWindow = window;
+    self.canvasSize = [self currentCanvasSize];
     [window addSubview:self.container];
-    self.container.frame = window.bounds;
     [self restorePosition];
 }
 
+#pragma mark - Canvas geometry
+
+- (CGPoint)clampedBallCenter:(CGPoint)center {
+    CGFloat half = kBallSize / 2.0 + 4.0;
+    CGSize size = self.canvasSize;
+    center.x = MIN(MAX(center.x, half), MAX(half, size.width - half));
+    center.y = MIN(MAX(center.y, half), MAX(half, size.height - half - kBottomSafe));
+    return center;
+}
+
 - (void)restorePosition {
-    CGSize size = self.container.bounds.size;
+    CGSize size = self.canvasSize;
+    if (size.width < 1 || size.height < 1) size = UIScreen.mainScreen.bounds.size;
     CGPoint defaultCenter = CGPointMake(size.width - 46.0, size.height * 0.62);
     NSString *saved = [[NSUserDefaults standardUserDefaults] stringForKey:@"LBBallCenter"];
     CGPoint center = saved ? CGPointFromString(saved) : defaultCenter;
-    center.x = MIN(MAX(center.x, kBallSize / 2 + 4), size.width - kBallSize / 2 - 4);
-    center.y = MIN(MAX(center.y, kBallSize / 2 + 4), size.height - kBallSize / 2 - 4);
-    self.ball.center = center;
-    [self layoutMenu];
-    [self layoutCard];
-    [self layoutPairPanel];
+    self.ballCenter = [self clampedBallCenter:center];
+    [self relayoutAll];
 }
+
+- (CGRect)ballRectInCanvas {
+    return CGRectMake(self.ballCenter.x - kBallSize / 2.0, self.ballCenter.y - kBallSize / 2.0,
+                      kBallSize, kBallSize);
+}
+
+- (CGRect)menuRectInCanvas {
+    CGSize bounds = self.canvasSize;
+    CGFloat x = self.ballCenter.x - kMenuWidth - kBallSize / 2.0 - 10.0;
+    if (x < 8) x = self.ballCenter.x + kBallSize / 2.0 + 10.0;
+    x = MIN(MAX(x, 8), MAX(8, bounds.width - kMenuWidth - 8));
+    CGFloat y = MIN(MAX(self.ballCenter.y - kMenuHeight / 2.0, 8), MAX(8, bounds.height - kMenuHeight - 8));
+    return CGRectMake(x, y, kMenuWidth, kMenuHeight);
+}
+
+- (CGRect)cardRectInCanvas {
+    CGSize bounds = self.canvasSize;
+    CGFloat x = self.ballCenter.x - kCardWidth - kBallSize / 2.0 - 12.0;
+    if (x < 8) x = self.ballCenter.x + kBallSize / 2.0 + 12.0;
+    x = MIN(MAX(x, 8), MAX(8, bounds.width - kCardWidth - 8));
+    CGFloat y = MIN(MAX(self.ballCenter.y - kCardHeight / 2.0, 8), MAX(8, bounds.height - kCardHeight - 8));
+    return CGRectMake(x, y, kCardWidth, kCardHeight);
+}
+
+- (CGRect)pairRectInCanvas {
+    CGSize bounds = self.canvasSize;
+    CGFloat x = (bounds.width - kPairWidth) / 2.0;
+    CGFloat y = (bounds.height - kPairHeight) / 2.0 - 12.0;
+    x = MIN(MAX(x, 8), MAX(8, bounds.width - kPairWidth - 8));
+    y = MIN(MAX(y, 8), MAX(8, bounds.height - kPairHeight - 8));
+    return CGRectMake(x, y, kPairWidth, kPairHeight);
+}
+
+/// 核心：把悬浮窗缩成「恰好覆盖当前可见交互元素」的小窗，其余屏幕完全不受影响。
+- (void)relayoutAll {
+    UIWindow *win = self.hostWindow;
+    if (!win) return;
+
+    CGRect ballRect = [self ballRectInCanvas];
+    CGRect menuRect = [self menuRectInCanvas];
+    CGRect cardRect = [self cardRectInCanvas];
+    CGRect pairRect = [self pairRectInCanvas];
+
+    NSMutableArray<NSValue *> *rects = [NSMutableArray array];
+    if (!self.ballHidden) [rects addObject:[NSValue valueWithCGRect:ballRect]];
+    if (!self.menu.hidden) [rects addObject:[NSValue valueWithCGRect:menuRect]];
+    if (!self.card.hidden) [rects addObject:[NSValue valueWithCGRect:cardRect]];
+    if (!self.pairPanel.hidden) [rects addObject:[NSValue valueWithCGRect:pairRect]];
+
+    CGRect union = CGRectZero;
+    if (rects.count) {
+        union = rects.firstObject.CGRectValue;
+        for (NSUInteger i = 1; i < rects.count; i++) {
+            union = CGRectUnion(union, rects[i].CGRectValue);
+        }
+        union = CGRectInset(union, -kWindowPad, -kWindowPad);
+        CGRect canvas = CGRectMake(0, 0, self.canvasSize.width, self.canvasSize.height);
+        union = CGRectIntersection(union, canvas);
+        if (CGRectIsNull(union) || union.size.width < 1 || union.size.height < 1) {
+            union = CGRectMake(0, 0, 1, 1);
+        }
+    } else {
+        // 球已隐藏且无面板：窗口缩到 1x1，彻底不拦截任何触摸
+        union = CGRectMake(0, 0, 1, 1);
+    }
+
+    if (!CGRectEqualToRect(win.frame, union)) win.frame = union;
+    self.container.frame = CGRectMake(0, 0, union.size.width, union.size.height);
+
+    CGPoint origin = union.origin;
+    self.ball.frame = CGRectOffset(ballRect, -origin.x, -origin.y);
+    self.menu.frame = CGRectOffset(menuRect, -origin.x, -origin.y);
+    self.card.frame = CGRectOffset(cardRect, -origin.x, -origin.y);
+    self.pairPanel.frame = CGRectOffset(pairRect, -origin.x, -origin.y);
+}
+
+/// 屏幕旋转后按新的屏幕尺寸重新摆放（球的坐标按新画布夹紧）
+- (void)handleOrientationChange {
+    self.canvasSize = [self currentCanvasSize];
+    self.ballCenter = [self clampedBallCenter:self.ballCenter];
+    self.ball.canvasSize = self.canvasSize;
+    self.ball.canvasCenter = self.ballCenter;
+    [self relayoutAll];
+}
+
+- (void)moveBallToCanvasCenter:(CGPoint)center {
+    self.ballCenter = [self clampedBallCenter:center];
+    self.ball.canvasCenter = self.ballCenter;
+    [self relayoutAll];
+}
+
+#pragma mark - Subview construction
 
 - (void)buildPairPanel {
     self.pairPanel = [[UIView alloc] initWithFrame:CGRectMake(0, 0, kPairWidth, kPairHeight)];
@@ -252,28 +384,20 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
     [self.container addSubview:self.pairPanel];
 }
 
-- (void)layoutPairPanel {
-    CGSize bounds = self.container.bounds.size;
-    CGFloat x = (bounds.width - kPairWidth) / 2.0;
-    CGFloat y = (bounds.height - kPairHeight) / 2.0 - 12.0;
-    x = MIN(MAX(x, 8), MAX(8, bounds.width - kPairWidth - 8));
-    y = MIN(MAX(y, 8), MAX(8, bounds.height - kPairHeight - 8));
-    self.pairPanel.frame = CGRectMake(x, y, kPairWidth, kPairHeight);
-}
-
 - (void)showPairRequest:(NSString *)requestId completion:(void (^)(BOOL))completion {
     self.pairRequestId = requestId;
     self.pairCompletion = completion;
     self.pairMessage.text = [NSString stringWithFormat:@"房间码 %@\n是否允许该网站查看本机抓取的对局数据？", [ServerClient roomDisplayCode]];
-    [self layoutPairPanel];
     self.pairPanel.hidden = NO;
     [self.container bringSubviewToFront:self.pairPanel];
+    [self relayoutAll];
 }
 
 - (void)dismissPairRequest {
     self.pairPanel.hidden = YES;
     self.pairRequestId = nil;
     self.pairCompletion = nil;
+    [self relayoutAll];
 }
 
 - (void)pairAllowTapped {
@@ -290,21 +414,30 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
     self.pairPanel.hidden = YES;
     self.pairRequestId = nil;
     self.pairCompletion = nil;
+    [self relayoutAll];
     if (!requestId) return;
     if (completion) completion(approve);
 }
 
 - (void)buildBall {
     self.ball = [[BuildBallView alloc] initWithFrame:CGRectMake(0, 0, kBallSize, kBallSize)];
+    self.ball.canvasSize = self.canvasSize;
     __weak typeof(self) weak = self;
     self.ball.onTap = ^{ [weak toggleMenu]; };
     self.ball.onLongPress = ^{ [weak hideBall]; };
+    self.ball.onMove = ^(CGPoint center) { [weak moveBallToCanvasCenter:center]; };
+    self.ball.onMoveEnd = ^{
+        BuildBallController *strong = weak;
+        if (!strong) return;
+        [[NSUserDefaults standardUserDefaults] setObject:NSStringFromCGPoint(strong.ballCenter) forKey:@"LBBallCenter"];
+        [[NSUserDefaults standardUserDefaults] synchronize];
+    };
     [self.container addSubview:self.ball];
 }
 
 - (void)buildMenu {
-    self.menu = [[UIView alloc] initWithFrame:CGRectMake(0, 0, kMenuWidth, 106)];
-    self.menu.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.92];
+    self.menu = [[UIView alloc] initWithFrame:CGRectMake(0, 0, kMenuWidth, kMenuHeight)];
+    self.menu.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.94];
     self.menu.layer.cornerRadius = 14;
     self.menu.layer.borderWidth = 1;
     self.menu.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.14].CGColor;
@@ -335,7 +468,7 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
 
 - (void)buildCard {
     self.card = [[UIView alloc] initWithFrame:CGRectMake(0, 0, kCardWidth, kCardHeight)];
-    self.card.backgroundColor = [UIColor colorWithWhite:0.07 alpha:0.94];
+    self.card.backgroundColor = [UIColor colorWithWhite:0.07 alpha:0.95];
     self.card.layer.cornerRadius = 16;
     self.card.layer.borderWidth = 1;
     self.card.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.14].CGColor;
@@ -359,45 +492,27 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
     self.cardLabel.font = [UIFont systemFontOfSize:12.5];
     self.cardLabel.numberOfLines = 0;
     [self.cardLabel sizeToFit];
-    [self.card addSubview:self.cardLabel];
 
     UIScrollView *scroll = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 38, kCardWidth, kCardHeight - 46)];
-    [self.cardLabel removeFromSuperview];
     [scroll addSubview:self.cardLabel];
     scroll.contentSize = CGSizeMake(kCardWidth - 28, MAX(self.cardLabel.frame.size.height + 8, kCardHeight - 52));
     [self.card addSubview:scroll];
+    self.cardScroll = scroll;
 
     [self.container addSubview:self.card];
 }
 
-- (void)layoutMenu {
-    CGSize bounds = self.container.bounds.size;
-    CGFloat x = self.ball.center.x - kMenuWidth - kBallSize / 2 - 10;
-    if (x < 8) x = self.ball.center.x + kBallSize / 2 + 10;
-    x = MIN(MAX(x, 8), bounds.width - kMenuWidth - 8);
-    CGFloat y = self.ball.center.y - 53;
-    y = MIN(MAX(y, 8), bounds.height - 106 - 8);
-    self.menu.frame = CGRectMake(x, y, kMenuWidth, 106);
-}
-
-- (void)layoutCard {
-    CGSize bounds = self.container.bounds.size;
-    CGFloat x = self.ball.center.x - kCardWidth - kBallSize / 2 - 12;
-    if (x < 8) x = self.ball.center.x + kBallSize / 2 + 12;
-    x = MIN(MAX(x, 8), bounds.width - kCardWidth - 8);
-    CGFloat y = self.ball.center.y - kCardHeight / 2;
-    y = MIN(MAX(y, 8), bounds.height - kCardHeight - 8);
-    self.card.frame = CGRectMake(x, y, kCardWidth, kCardHeight);
-}
+#pragma mark - Ball actions
 
 - (void)toggleMenu {
     self.card.hidden = YES;
     self.menu.hidden = !self.menu.hidden;
-    if (!self.menu.hidden) [self layoutMenu];
+    [self relayoutAll];
 }
 
 - (void)closeCard {
     self.card.hidden = YES;
+    [self relayoutAll];
 }
 
 - (void)hideBall {
@@ -405,6 +520,7 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
     self.ball.hidden = YES;
     self.menu.hidden = YES;
     self.card.hidden = YES;
+    [self relayoutAll];
     if (self.onHidden) self.onHidden();
 }
 
@@ -412,8 +528,6 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
     self.ballHidden = NO;
     self.ball.hidden = NO;
     [self restorePosition];
-    [self layoutMenu];
-    [self layoutCard];
     if (self.onRevealed) self.onRevealed();
 }
 
@@ -425,6 +539,7 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
     if (self.busy) return;
     self.busy = YES;
     self.menu.hidden = YES;
+    [self relayoutAll];
     [self.ball setBusy:YES];
     __weak typeof(self) weak = self;
     [FrameGrabber grabFrameWithCompletion:^(NSData *jpeg, NSString *method, NSError *error) {
@@ -449,8 +564,11 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
     [self.ball setBusy:NO];
     self.cardLabel.text = text;
     [self.cardLabel sizeToFit];
-    [self layoutCard];
+    self.cardScroll.contentSize = CGSizeMake(kCardWidth - 28, MAX(self.cardLabel.frame.size.height + 8, kCardHeight - 52));
+    self.cardScroll.contentOffset = CGPointZero;
     self.card.hidden = NO;
+    [self.container bringSubviewToFront:self.card];
+    [self relayoutAll];
 }
 
 - (NSArray<NSString *> *)namesFromEntries:(id)entries {

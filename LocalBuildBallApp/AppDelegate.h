@@ -27,8 +27,6 @@ extern NSString *const LBFloatingSceneIdentifier;
 @property (nonatomic, assign) BOOL mainSceneConnected;
 /// 系统级悬浮场景（FBScene）是否已连接并建好窗口
 @property (nonatomic, assign) BOOL overlaySceneConnected;
-/// 用户已点击「显示悬浮球并切到后台」，等待悬浮场景连接后自动显示
-@property (nonatomic, assign) BOOL pendingReveal;
 /// 静音循环保活播放器（无 AVFoundation 链接依赖）
 @property (nonatomic, strong) id keepAlivePlayer;
 
