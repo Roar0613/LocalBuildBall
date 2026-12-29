@@ -29,26 +29,11 @@
 
 所有路径都经过 8×8 灰度方差检测拒绝空白帧。抓帧通道与失败原因会显示在结果卡片上，便于真机排查。
 
-## 服务端（Docker 一键部署，适配宝塔）
+## 服务端
 
-整个仓库自带后端源码、132 英雄头像、108 装备图标与索引，镜像内全离线，无需再下载数据。
+本仓库只包含 iOS 悬浮球客户端。分析服务端需自行部署（FastAPI，接口 `POST /api/frames/full-analyze` 接收 raw JPEG body）。
 
-**宝塔面板部署**：
-1. 宝塔 → Docker → -compose/容器编排，或 SSH 登录服务器执行：
-   ```bash
-   git clone https://github.com/Roar0613/LocalBuildBall.git
-   cd LocalBuildBall
-   docker compose up -d --build
-   ```
-2. 宝塔「安全」放行 TCP **8000** 端口（如套反代/域名可映射到 80/443）
-3. 验证：`curl http://<服务器IP>:8000/docs` 返回 200
-4. iPad 打开 App 一次，在设置页把服务器地址改成 `http://<服务器IP>:8000`，返回桌面后悬浮球常驻
-
-本地无 Docker 时也可直接跑：
-```bash
-pip install -r server/requirements.txt
-cd server && python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --app-dir backend
-```
+在 iPad 打开 App 一次，在设置页填入你的服务端 HTTPS 地址，返回桌面后悬浮球常驻。
 
 新接口 `POST /api/frames/full-analyze` 接收 raw JPEG body，返回：
 
