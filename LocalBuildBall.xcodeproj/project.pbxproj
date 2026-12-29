@@ -118,6 +118,17 @@
 				C2F48BB42F2905A20079C0D8 /* LaunchScreen.storyboard */,
 				C2F48BB72F2905A20079C0D8 /* Info.plist */,
 				C2F48BB82F2905A20079C0D8 /* main.m */,
+				AA200000052F30000079C0D8 /* OverlayTouchWindow.h */,
+				AA100000052F30000079C0D8 /* OverlayTouchWindow.m */,
+				AA200000062F30000079C0D8 /* BuildBallController.h */,
+				AA100000062F30000079C0D8 /* BuildBallController.m */,
+				AA200000072F30000079C0D8 /* FrameGrabber.h */,
+				AA100000072F30000079C0D8 /* FrameGrabber.m */,
+				AA200000082F30000079C0D8 /* TripleTapMonitor.h */,
+				AA100000082F30000079C0D8 /* TripleTapMonitor.m */,
+				AA200000092F30000079C0D8 /* ServerClient.h */,
+				AA100000092F30000079C0D8 /* ServerClient.m */,
+				AA200000102F30000079C0D8 /* IOHIDPrivate.h */,
 			);
 			path = LocalBuildBallApp;
 			sourceTree = "<group>";
