@@ -15,6 +15,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)revealBall;
 - (BOOL)isHidden;
 
+/// 在悬浮窗内弹出「网站请求进入房间」确认面板，用户点允许/拒绝后回调。
+- (void)showPairRequest:(NSString *)requestId completion:(void (^)(BOOL approve))completion;
+- (void)dismissPairRequest;
+
 @end
 
 NS_ASSUME_NONNULL_END

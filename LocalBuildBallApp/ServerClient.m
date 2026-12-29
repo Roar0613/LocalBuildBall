@@ -1,7 +1,7 @@
 #import "ServerClient.h"
 
 static NSString *const LBServerURLKey = @"LBServerBaseURL";
-static NSString *const LBRoomCodeKey = @"LBRoomCode";
+static NSString *gSessionRoom = nil;
 
 @implementation ServerClient
 
@@ -17,38 +17,92 @@ static NSString *const LBRoomCodeKey = @"LBRoomCode";
     [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
-+ (NSString *)normalizeRoom:(NSString *)room {
-    NSString *lower = [(room ?: @"") lowercaseString];
-    NSCharacterSet *allowed = [NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyz0123456789_-"];
-    NSMutableString *out = [NSMutableString string];
-    for (NSUInteger i = 0; i < lower.length && out.length < 40; i++) {
-        unichar c = [lower characterAtIndex:i];
-        if ([allowed characterIsMember:c]) [out appendFormat:@"%C", c];
-    }
-    return [out copy];
-}
-
 + (NSString *)roomCode {
-    return [self normalizeRoom:[[NSUserDefaults standardUserDefaults] stringForKey:LBRoomCodeKey]];
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        // 去掉 0/O、1/I 等易混淆字符，6 位约 30 bit 随机量
+        NSString *alphabet = @"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        NSMutableString *code = [NSMutableString string];
+        for (int i = 0; i < 6; i++) {
+            uint32_t idx = arc4random_uniform((uint32_t)alphabet.length);
+            unichar c = [alphabet characterAtIndex:idx];
+            [code appendFormat:@"%C", c];
+        }
+        gSessionRoom = [code lowercaseString];
+    });
+    return gSessionRoom;
 }
 
-+ (void)setRoomCode:(NSString *)room {
-    NSString *clean = [self normalizeRoom:room];
-    [[NSUserDefaults standardUserDefaults] setObject:clean forKey:LBRoomCodeKey];
-    [[NSUserDefaults standardUserDefaults] synchronize];
++ (NSString *)roomDisplayCode {
+    return [[self roomCode] uppercaseString];
+}
+
++ (void)getJSON:(NSString *)urlString completion:(void (^)(id _Nullable json, NSError * _Nullable error))completion {
+    NSURL *url = [NSURL URLWithString:urlString];
+    if (!url) {
+        completion(nil, [NSError errorWithDomain:@"LocalBuildBall" code:10
+                                       userInfo:@{NSLocalizedDescriptionKey: @"服务器地址无效"}]);
+        return;
+    }
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
+    req.HTTPMethod = @"GET";
+    req.timeoutInterval = 10;
+    req.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+    [[[NSURLSession sharedSession] dataTaskWithRequest:req
+                                     completionHandler:^(NSData * _Nullable data, NSURLResponse * _Nullable response, NSError * _Nullable error) {
+        if (error) {
+            dispatch_async(dispatch_get_main_queue(), ^{ completion(nil, error); });
+            return;
+        }
+        NSHTTPURLResponse *http = (NSHTTPURLResponse *)response;
+        id parsed = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        if (http.statusCode != 200 || ![parsed isKindOfClass:NSDictionary.class]) {
+            NSError *err = [NSError errorWithDomain:@"LocalBuildBall" code:http.statusCode
+                                          userInfo:@{NSLocalizedDescriptionKey: [NSString stringWithFormat:@"HTTP %ld", (long)http.statusCode]}];
+            dispatch_async(dispatch_get_main_queue(), ^{ completion(nil, err); });
+            return;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(parsed, nil); });
+    }] resume];
+}
+
++ (void)fetchPendingPairing:(void (^)(NSDictionary * _Nullable, NSError * _Nullable))completion {
+    NSString *urlString = [NSString stringWithFormat:@"%@/api/room/pair/pending?room=%@",
+                           [self baseURL], [self roomCode]];
+    [self getJSON:urlString completion:^(id json, NSError *error) {
+        if (error || ![json isKindOfClass:NSDictionary.class]) {
+            completion(nil, error);
+            return;
+        }
+        id request = json[@"request"];
+        completion([request isKindOfClass:NSDictionary.class] ? request : nil, nil);
+    }];
+}
+
++ (void)decidePairing:(NSString *)requestId approve:(BOOL)approve completion:(void (^)(BOOL))completion {
+    NSString *encodedId = [requestId stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]] ?: @"";
+    NSString *urlString = [NSString stringWithFormat:@"%@/api/room/pair/decide?room=%@&request_id=%@&approve=%d",
+                           [self baseURL], [self roomCode], encodedId, approve ? 1 : 0];
+    NSURL *url = [NSURL URLWithString:urlString];
+    if (!url) {
+        completion(NO);
+        return;
+    }
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
+    req.HTTPMethod = @"POST";
+    req.timeoutInterval = 10;
+    [[[NSURLSession sharedSession] dataTaskWithRequest:req
+                                     completionHandler:^(NSData * _Nullable data, NSURLResponse * _Nullable response, NSError * _Nullable error) {
+        NSHTTPURLResponse *http = (NSHTTPURLResponse *)response;
+        BOOL ok = !error && http.statusCode == 200;
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(ok); });
+    }] resume];
 }
 
 + (void)analyzeFrame:(NSData *)jpeg
           completion:(void (^)(NSDictionary * _Nullable, NSError * _Nullable))completion {
-    NSString *base = [self baseURL];
-    NSString *room = [self roomCode];
-    NSString *urlString;
-    if (room.length) {
-        NSString *encoded = [room stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
-        urlString = [NSString stringWithFormat:@"%@/api/frames/full-analyze?room=%@", base, encoded];
-    } else {
-        urlString = [NSString stringWithFormat:@"%@/api/frames/full-analyze", base];
-    }
+    NSString *urlString = [NSString stringWithFormat:@"%@/api/frames/full-analyze?room=%@",
+                           [self baseURL], [self roomCode]];
     NSURL *url = [NSURL URLWithString:urlString];
     if (!url) {
         completion(nil, [NSError errorWithDomain:@"LocalBuildBall" code:10
@@ -59,8 +113,7 @@ static NSString *const LBRoomCodeKey = @"LBRoomCode";
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
     req.HTTPMethod = @"POST";
     req.timeoutInterval = 45;
-    if (room.length) [req setValue:room forHTTPHeaderField:@"X-Room-Code"];
-
+    [req setValue:[self roomCode] forHTTPHeaderField:@"X-Room-Code"];
     [req setValue:@"image/jpeg" forHTTPHeaderField:@"Content-Type"];
     req.HTTPBody = jpeg;
 

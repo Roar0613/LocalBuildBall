@@ -6,6 +6,7 @@
 #import "AppDelegate.h"
 #import "UIKitPrivate.h"
 #import "Window.h"
+#import "ServerClient.h"
 #import <objc/message.h>
 #import <dlfcn.h>
 
@@ -37,6 +38,9 @@ NSString *const LBFloatingSceneIdentifier = @"localbuild.ball";
 
 @interface AppDelegate ()
 @property (nonatomic, strong) UIRootWindowScenePresentationBinder *floatingSceneBinder;
+@property (nonatomic, strong, nullable) NSTimer *pairTimer;
+@property (nonatomic, copy, nullable) NSString *activePairRequestId;
+@property (nonatomic, copy, nullable) NSString *handledPairRequestId;
 @end
 
 extern void FBSystemShellInitialize(id block);
@@ -108,7 +112,75 @@ extern void FBSystemShellInitialize(id block);
             }
         });
     });
+    [self startPairingWatch];
     return YES;
+}
+
+#pragma mark - Room pairing (website asks, iPad confirms)
+
+- (void)startPairingWatch {
+    __weak typeof(self) weakSelf = self;
+    self.pairTimer = [NSTimer scheduledTimerWithTimeInterval:1.5 repeats:YES block:^(NSTimer * _Nonnull timer) {
+        [weakSelf pollPairing];
+    }];
+}
+
+- (void)pollPairing {
+    if (self.activePairRequestId.length) return;
+    __weak typeof(self) weakSelf = self;
+    [ServerClient fetchPendingPairing:^(NSDictionary *request, NSError *error) {
+        AppDelegate *strong = weakSelf;
+        if (!strong || error || ![request isKindOfClass:NSDictionary.class]) return;
+        NSString *requestId = request[@"request_id"];
+        if (![requestId isKindOfClass:NSString.class] || !requestId.length) return;
+        if ([requestId isEqualToString:strong.handledPairRequestId ?: @""]) return;
+        [strong presentPairRequest:requestId];
+    }];
+}
+
+- (void)presentPairRequest:(NSString *)requestId {
+    self.activePairRequestId = requestId;
+    __weak typeof(self) weakSelf = self;
+    void (^decide)(BOOL) = ^(BOOL approve) {
+        AppDelegate *strong = weakSelf;
+        if (!strong) return;
+        [ServerClient decidePairing:requestId approve:approve completion:^(BOOL ok) {
+            strong.handledPairRequestId = requestId;
+            strong.activePairRequestId = nil;
+        }];
+    };
+
+    // 已进入悬浮球模式（主 app 被挂起）：在系统级浮窗里弹确认面板
+    if (self.floatingSceneBinder && self.overlayWindowIsTouch) {
+        [self.ballController showPairRequest:requestId completion:decide];
+        return;
+    }
+
+    // 前台设置页：用系统弹窗确认
+    UIWindow *keyWindow = nil;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (scene.activationState != UISceneActivationStateForegroundActive || ![scene isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+            if (window.isKeyWindow) { keyWindow = window; break; }
+        }
+        if (keyWindow) break;
+    }
+    UIViewController *presenter = keyWindow.rootViewController;
+    if (!presenter || presenter.presentedViewController) {
+        self.activePairRequestId = nil;
+        return;
+    }
+    NSString *message = [NSString stringWithFormat:@"房间码 %@\n是否允许该网站查看本机抓取的对局数据？", [ServerClient roomDisplayCode]];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"网站请求进入房间"
+                                                                   message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"拒绝" style:UIAlertActionStyleCancel handler:^(UIAlertAction * _Nonnull action) {
+        decide(NO);
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"允许" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+        decide(YES);
+    }]];
+    [presenter presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)installFloatingScene {

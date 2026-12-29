@@ -6,6 +6,8 @@ static CGFloat const kBallSize = 58.0;
 static CGFloat const kMenuWidth = 154.0;
 static CGFloat const kCardWidth = 292.0;
 static CGFloat const kCardHeight = 372.0;
+static CGFloat const kPairWidth = 306.0;
+static CGFloat const kPairHeight = 176.0;
 static NSTimeInterval const kLongPressHideSeconds = 1.0;
 
 #pragma mark - Ball view with manual drag / tap / long-press
@@ -146,6 +148,10 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
 @property (nonatomic, strong) UIView *menu;
 @property (nonatomic, strong) UIView *card;
 @property (nonatomic, strong) UILabel *cardLabel;
+@property (nonatomic, strong) UIView *pairPanel;
+@property (nonatomic, strong) UILabel *pairMessage;
+@property (nonatomic, copy, nullable) NSString *pairRequestId;
+@property (nonatomic, copy, nullable) void (^pairCompletion)(BOOL approve);
 @property (nonatomic, assign) BOOL ballHidden;
 @property (nonatomic, assign) BOOL busy;
 @end
@@ -161,6 +167,7 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
         [self buildBall];
         [self buildMenu];
         [self buildCard];
+        [self buildPairPanel];
     }
     return self;
 }
@@ -184,6 +191,93 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
     self.ball.center = center;
     [self layoutMenu];
     [self layoutCard];
+    [self layoutPairPanel];
+}
+
+- (void)buildPairPanel {
+    self.pairPanel = [[UIView alloc] initWithFrame:CGRectMake(0, 0, kPairWidth, kPairHeight)];
+    self.pairPanel.backgroundColor = [UIColor colorWithWhite:0.07 alpha:0.97];
+    self.pairPanel.layer.cornerRadius = 16;
+    self.pairPanel.layer.borderWidth = 1;
+    self.pairPanel.layer.borderColor = [UIColor colorWithRed:1.0 green:0.80 blue:0.42 alpha:0.75].CGColor;
+    self.pairPanel.hidden = YES;
+
+    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(16, 12, kPairWidth - 32, 22)];
+    title.text = @"网站请求进入房间";
+    title.textColor = [UIColor whiteColor];
+    title.font = [UIFont boldSystemFontOfSize:15];
+    [self.pairPanel addSubview:title];
+
+    self.pairMessage = [[UILabel alloc] initWithFrame:CGRectMake(16, 38, kPairWidth - 32, 54)];
+    self.pairMessage.textColor = [UIColor colorWithWhite:0.92 alpha:1];
+    self.pairMessage.font = [UIFont systemFontOfSize:12.5];
+    self.pairMessage.numberOfLines = 0;
+    [self.pairPanel addSubview:self.pairMessage];
+
+    CGFloat buttonWidth = (kPairWidth - 44) / 2.0;
+    UIButton *deny = [UIButton buttonWithType:UIButtonTypeSystem];
+    deny.frame = CGRectMake(16, kPairHeight - 54, buttonWidth, 38);
+    [deny setTitle:@"拒绝" forState:UIControlStateNormal];
+    deny.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
+    deny.backgroundColor = [UIColor colorWithWhite:0.22 alpha:0.95];
+    deny.layer.cornerRadius = 9;
+    [deny setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    [deny addTarget:self action:@selector(pairDenyTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.pairPanel addSubview:deny];
+
+    UIButton *allow = [UIButton buttonWithType:UIButtonTypeSystem];
+    allow.frame = CGRectMake(28 + buttonWidth, kPairHeight - 54, buttonWidth, 38);
+    [allow setTitle:@"允许" forState:UIControlStateNormal];
+    allow.titleLabel.font = [UIFont boldSystemFontOfSize:14];
+    allow.backgroundColor = [UIColor systemGreenColor];
+    allow.layer.cornerRadius = 9;
+    [allow setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    [allow addTarget:self action:@selector(pairAllowTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.pairPanel addSubview:allow];
+
+    [self.container addSubview:self.pairPanel];
+}
+
+- (void)layoutPairPanel {
+    CGSize bounds = self.container.bounds.size;
+    CGFloat x = (bounds.width - kPairWidth) / 2.0;
+    CGFloat y = (bounds.height - kPairHeight) / 2.0 - 12.0;
+    x = MIN(MAX(x, 8), MAX(8, bounds.width - kPairWidth - 8));
+    y = MIN(MAX(y, 8), MAX(8, bounds.height - kPairHeight - 8));
+    self.pairPanel.frame = CGRectMake(x, y, kPairWidth, kPairHeight);
+}
+
+- (void)showPairRequest:(NSString *)requestId completion:(void (^)(BOOL))completion {
+    self.pairRequestId = requestId;
+    self.pairCompletion = completion;
+    self.pairMessage.text = [NSString stringWithFormat:@"房间码 %@\n是否允许该网站查看本机抓取的对局数据？", [ServerClient roomDisplayCode]];
+    [self layoutPairPanel];
+    self.pairPanel.hidden = NO;
+    [self.container bringSubviewToFront:self.pairPanel];
+}
+
+- (void)dismissPairRequest {
+    self.pairPanel.hidden = YES;
+    self.pairRequestId = nil;
+    self.pairCompletion = nil;
+}
+
+- (void)pairAllowTapped {
+    [self answerPair:YES];
+}
+
+- (void)pairDenyTapped {
+    [self answerPair:NO];
+}
+
+- (void)answerPair:(BOOL)approve {
+    void (^completion)(BOOL) = self.pairCompletion;
+    NSString *requestId = self.pairRequestId;
+    self.pairPanel.hidden = YES;
+    self.pairRequestId = nil;
+    self.pairCompletion = nil;
+    if (!requestId) return;
+    if (completion) completion(approve);
 }
 
 - (void)buildBall {
