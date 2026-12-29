@@ -59,12 +59,12 @@
         UIViewController *rootVC = [[UIViewController alloc] init];
         rootVC.view.backgroundColor = [UIColor clearColor];
         overlay.rootViewController = rootVC;
+        self.window = overlay;
 
-        // 球直接挂上并显示：attachToWindow 会把窗口收缩到只包住球的小窗，
-        // 其余屏幕区域的触摸全部穿透给下层游戏/桌面。
+        // 悬浮窗保持全屏、初始隐藏；球不显示，等用户点「显示悬浮球并切到后台」。
+        // 不调用 makeKeyAndVisible：避免抢占主界面键盘与底部手势；球以外区域由 hitTest 穿透。
         [appDelegate.ballController attachToWindow:overlay];
-        overlay.hidden = NO;
-        [overlay makeKeyAndVisible];
+        overlay.hidden = YES;
         [appDelegate overlaySceneDidConnect:overlay];
     } else {
         return;

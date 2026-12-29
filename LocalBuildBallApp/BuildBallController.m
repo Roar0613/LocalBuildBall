@@ -9,15 +9,15 @@ static CGFloat const kCardWidth = 292.0;
 static CGFloat const kCardHeight = 372.0;
 static CGFloat const kPairWidth = 306.0;
 static CGFloat const kPairHeight = 176.0;
-static CGFloat const kWindowPad = 10.0;          // 给球阴影/圆角留的边距
 static CGFloat const kBottomSafe = 28.0;         // 底部 Home Indicator 手势区，球不进入
 static NSTimeInterval const kLongPressHideSeconds = 1.0;
 
 #pragma mark - Container that lets empty areas pass touches through
 
-// 容器只负责摆放子视图；空白处 hitTest 返回 nil，
-// 再配合「悬浮窗只覆盖交互区域的小窗模式」，球以外的触摸 100% 穿透给下层游戏/桌面。
-// 全屏窗口 + hitTest 穿透在部分 iPadOS 版本上会失效（整个屏幕点不动）。
+// 全屏容器，只负责摆放球/菜单/卡片/确认面板。
+// 空白处 hitTest 返回 nil，系统会继续向下层窗口命中（参考 edgevolume 全屏模式）。
+// 悬浮窗始终保持全屏，不再改 window.frame：
+// FBScene 窗口的 frame 由系统场景管理，改动后容易与触摸坐标错位，表现为「点不动/拖不动」。
 @interface BallContainerView : UIView
 @end
 
@@ -36,11 +36,10 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
 @property (nonatomic, assign) CGPoint touchOriginCanvas;
 @property (nonatomic, assign) CGPoint centerOriginCanvas;
 @property (nonatomic, strong, nullable) NSTimer *longTimer;
-/// 球在画布（场景/屏幕）坐标系中的中心
+/// 球在画布（窗口/屏幕）坐标系中的中心
 @property (nonatomic, assign) CGPoint canvasCenter;
 /// 画布尺寸（当前屏幕方向下的可用区域）
 @property (nonatomic, assign) CGSize canvasSize;
-@property (nonatomic, strong) UILabel *titleLabel;
 @property (nonatomic, strong) UIView *spinner;
 @property (nonatomic, copy) void (^onTap)(void);
 @property (nonatomic, copy) void (^onLongPress)(void);
@@ -54,35 +53,59 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
     if (self) {
-        self.backgroundColor = [UIColor clearColor];
+        // 球体本身不显示任何文字，只画一个取景框图标
+        self.backgroundColor = [UIColor colorWithRed:0.07 green:0.09 blue:0.15 alpha:0.94];
         self.layer.cornerRadius = frame.size.width / 2.0;
         self.layer.shadowColor = [UIColor blackColor].CGColor;
         self.layer.shadowOpacity = 0.35;
         self.layer.shadowRadius = 10;
         self.layer.shadowOffset = CGSizeMake(0, 3);
 
-        UIVisualEffectView *blur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleDark]];
-        blur.frame = self.bounds;
-        blur.layer.cornerRadius = self.layer.cornerRadius;
-        blur.clipsToBounds = YES;
-        [self addSubview:blur];
-
         UIView *ring = [[UIView alloc] initWithFrame:CGRectInset(self.bounds, 2.5, 2.5)];
+        ring.userInteractionEnabled = NO;
         ring.layer.cornerRadius = ring.frame.size.width / 2.0;
-        ring.layer.borderWidth = 1.5;
-        ring.layer.borderColor = [UIColor colorWithRed:0.20 green:0.78 blue:1.0 alpha:0.9].CGColor;
+        ring.layer.borderWidth = 2.0;
+        ring.layer.borderColor = [UIColor colorWithRed:0.20 green:0.78 blue:1.0 alpha:0.95].CGColor;
         [self addSubview:ring];
 
-        _titleLabel = [[UILabel alloc] initWithFrame:self.bounds];
-        _titleLabel.text = @"装";
-        _titleLabel.textColor = [UIColor whiteColor];
-        _titleLabel.font = [UIFont boldSystemFontOfSize:24];
-        _titleLabel.textAlignment = NSTextAlignmentCenter;
-        [self addSubview:_titleLabel];
+        // 四角取景框（纯图形，无文字）
+        CGFloat s = frame.size.width;
+        CGFloat inset = s * 0.28;
+        CGFloat len = s * 0.14;
+        UIBezierPath *path = [UIBezierPath bezierPath];
+        [path moveToPoint:CGPointMake(inset, inset + len)];
+        [path addLineToPoint:CGPointMake(inset, inset)];
+        [path addLineToPoint:CGPointMake(inset + len, inset)];
+        [path moveToPoint:CGPointMake(s - inset - len, inset)];
+        [path addLineToPoint:CGPointMake(s - inset, inset)];
+        [path addLineToPoint:CGPointMake(s - inset, inset + len)];
+        [path moveToPoint:CGPointMake(inset, s - inset - len)];
+        [path addLineToPoint:CGPointMake(inset, s - inset)];
+        [path addLineToPoint:CGPointMake(inset + len, s - inset)];
+        [path moveToPoint:CGPointMake(s - inset - len, s - inset)];
+        [path addLineToPoint:CGPointMake(s - inset, s - inset)];
+        [path addLineToPoint:CGPointMake(s - inset, s - inset - len)];
 
-        _spinner = [[UIView alloc] initWithFrame:CGRectMake(kBallSize - 16, 2, 12, 12)];
+        CAShapeLayer *frameLayer = [CAShapeLayer layer];
+        frameLayer.frame = self.bounds;
+        frameLayer.path = path.CGPath;
+        frameLayer.fillColor = [UIColor clearColor].CGColor;
+        frameLayer.strokeColor = [UIColor whiteColor].CGColor;
+        frameLayer.lineWidth = 1.8;
+        frameLayer.lineCap = kCALineCapRound;
+        frameLayer.lineJoin = kCALineJoinRound;
+        [self.layer addSublayer:frameLayer];
+
+        UIView *dot = [[UIView alloc] initWithFrame:CGRectMake(s / 2.0 - 3.0, s / 2.0 - 3.0, 6.0, 6.0)];
+        dot.userInteractionEnabled = NO;
+        dot.backgroundColor = [UIColor whiteColor];
+        dot.layer.cornerRadius = 3.0;
+        [self addSubview:dot];
+
+        _spinner = [[UIView alloc] initWithFrame:CGRectMake(s - 15.0, 3.0, 12.0, 12.0)];
+        _spinner.userInteractionEnabled = NO;
         _spinner.backgroundColor = [UIColor systemGreenColor];
-        _spinner.layer.cornerRadius = 6;
+        _spinner.layer.cornerRadius = 6.0;
         _spinner.hidden = YES;
         [self addSubview:_spinner];
     }
@@ -91,7 +114,6 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
 
 - (void)setBusy:(BOOL)busy {
     self.spinner.hidden = !busy;
-    self.titleLabel.text = busy ? @"抓" : @"装";
     if (busy) {
         CABasicAnimation *pulse = [CABasicAnimation animationWithKeyPath:@"opacity"];
         pulse.fromValue = @1.0; pulse.toValue = @0.25;
@@ -103,7 +125,7 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
     }
 }
 
-/// 画布坐标 = 窗口原点 + 窗口内坐标（与 edgevolume 的换算方式一致）
+/// 画布坐标 = 窗口原点 + 窗口内坐标
 - (CGPoint)canvasPointForTouch:(UITouch *)touch {
     CGPoint p = [touch locationInView:nil];
     CGPoint origin = self.window ? self.window.frame.origin : CGPointZero;
@@ -134,7 +156,7 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
     CGPoint p = [self canvasPointForTouch:t];
     CGFloat dx = p.x - self.touchOriginCanvas.x;
     CGFloat dy = p.y - self.touchOriginCanvas.y;
-    if (!self.dragging && hypot(dx, dy) > 8.0) {
+    if (!self.dragging && hypot(dx, dy) > 6.0) {
         self.dragging = YES;
         [self.longTimer invalidate];
         self.longTimer = nil;
@@ -212,8 +234,8 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
 
 - (CGSize)currentCanvasSize {
     UIWindow *win = self.hostWindow;
-    if (win.windowScene) {
-        CGSize s = win.windowScene.coordinateSpace.bounds.size;
+    if (win) {
+        CGSize s = win.bounds.size;
         if (s.width > 1 && s.height > 1) return s;
     }
     CGSize s = UIScreen.mainScreen.bounds.size;
@@ -224,6 +246,13 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
 - (void)attachToWindow:(UIWindow *)window {
     self.hostWindow = window;
     self.canvasSize = [self currentCanvasSize];
+    self.container.frame = CGRectMake(0, 0, self.canvasSize.width, self.canvasSize.height);
+    // 初始不显示悬浮球：只有用户点击设置页「显示悬浮球并切到后台」后才显示
+    self.ballHidden = YES;
+    self.ball.hidden = YES;
+    self.menu.hidden = YES;
+    self.card.hidden = YES;
+    self.pairPanel.hidden = YES;
     [window addSubview:self.container];
     [self restorePosition];
 }
@@ -280,55 +309,22 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
     return CGRectMake(x, y, kPairWidth, kPairHeight);
 }
 
-/// 核心：把悬浮窗缩成「恰好覆盖当前可见交互元素」的小窗，其余屏幕完全不受影响。
+/// 只摆放子视图；窗口始终全屏，空白区域由 hitTest 穿透。
 - (void)relayoutAll {
-    UIWindow *win = self.hostWindow;
-    if (!win) return;
-
-    CGRect ballRect = [self ballRectInCanvas];
-    CGRect menuRect = [self menuRectInCanvas];
-    CGRect cardRect = [self cardRectInCanvas];
-    CGRect pairRect = [self pairRectInCanvas];
-
-    NSMutableArray<NSValue *> *rects = [NSMutableArray array];
-    if (!self.ballHidden) [rects addObject:[NSValue valueWithCGRect:ballRect]];
-    if (!self.menu.hidden) [rects addObject:[NSValue valueWithCGRect:menuRect]];
-    if (!self.card.hidden) [rects addObject:[NSValue valueWithCGRect:cardRect]];
-    if (!self.pairPanel.hidden) [rects addObject:[NSValue valueWithCGRect:pairRect]];
-
-    CGRect unionRect = CGRectZero;
-    if (rects.count) {
-        unionRect = rects.firstObject.CGRectValue;
-        for (NSUInteger i = 1; i < rects.count; i++) {
-            unionRect = CGRectUnion(unionRect, rects[i].CGRectValue);
-        }
-        unionRect = CGRectInset(unionRect, -kWindowPad, -kWindowPad);
-        CGRect canvas = CGRectMake(0, 0, self.canvasSize.width, self.canvasSize.height);
-        unionRect = CGRectIntersection(unionRect, canvas);
-        if (CGRectIsNull(unionRect) || unionRect.size.width < 1 || unionRect.size.height < 1) {
-            unionRect = CGRectMake(0, 0, 1, 1);
-        }
-    } else {
-        // 球已隐藏且无面板：窗口缩到 1x1，彻底不拦截任何触摸
-        unionRect = CGRectMake(0, 0, 1, 1);
-    }
-
-    if (!CGRectEqualToRect(win.frame, unionRect)) win.frame = unionRect;
-    self.container.frame = CGRectMake(0, 0, unionRect.size.width, unionRect.size.height);
-
-    CGPoint origin = unionRect.origin;
-    self.ball.frame = CGRectOffset(ballRect, -origin.x, -origin.y);
-    self.menu.frame = CGRectOffset(menuRect, -origin.x, -origin.y);
-    self.card.frame = CGRectOffset(cardRect, -origin.x, -origin.y);
-    self.pairPanel.frame = CGRectOffset(pairRect, -origin.x, -origin.y);
+    if (!self.hostWindow) return;
+    self.container.frame = CGRectMake(0, 0, self.canvasSize.width, self.canvasSize.height);
+    self.ball.canvasSize = self.canvasSize;
+    self.ball.canvasCenter = self.ballCenter;
+    self.ball.frame = [self ballRectInCanvas];
+    self.menu.frame = [self menuRectInCanvas];
+    self.card.frame = [self cardRectInCanvas];
+    self.pairPanel.frame = [self pairRectInCanvas];
 }
 
 /// 屏幕旋转后按新的屏幕尺寸重新摆放（球的坐标按新画布夹紧）
 - (void)handleOrientationChange {
     self.canvasSize = [self currentCanvasSize];
     self.ballCenter = [self clampedBallCenter:self.ballCenter];
-    self.ball.canvasSize = self.canvasSize;
-    self.ball.canvasCenter = self.ballCenter;
     [self relayoutAll];
 }
 
@@ -520,7 +516,6 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
     self.ball.hidden = YES;
     self.menu.hidden = YES;
     self.card.hidden = YES;
-    [self relayoutAll];
     if (self.onHidden) self.onHidden();
 }
 

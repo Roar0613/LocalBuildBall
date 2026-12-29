@@ -17,7 +17,8 @@
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = [UIColor colorWithWhite:0.96 alpha:1];
+    // 全部使用动态系统色，跟随浅色/深色模式，避免深色下白底白字
+    self.view.backgroundColor = [UIColor systemBackgroundColor];
 
     CGFloat w = MIN(self.view.bounds.size.width - 40, 440);
     CGFloat x = (self.view.bounds.size.width - w) / 2.0;
@@ -29,7 +30,7 @@
     [self.view addSubview:title];
 
     UILabel *hint = [[UILabel alloc] initWithFrame:CGRectMake(x, 90, w, 100)];
-    hint.text = @"房间码每次启动随机生成。网站必须输入本机房间码并在本机点「允许」后才能进入房间。悬浮球在屏幕右侧常驻，并始终位于其他应用上层。\n点绿色按钮回到桌面，悬浮球会留在屏幕上；点球 →「抓取当前帧」才会上传；长按球 1 秒隐藏，屏幕正中心三连击唤回。";
+    hint.text = @"房间码每次启动随机生成。网站必须输入本机房间码并在本机点「允许」后才能进入房间。\n点击下方绿色按钮后，悬浮球才会出现并置于其他应用之上。点球 →「抓取当前帧」才会上传；长按球 1 秒隐藏，屏幕正中心三连击唤回。";
     hint.font = [UIFont systemFontOfSize:12.5];
     hint.textColor = [UIColor secondaryLabelColor];
     hint.numberOfLines = 0;
@@ -38,6 +39,7 @@
     UILabel *roomTitle = [[UILabel alloc] initWithFrame:CGRectMake(x, 200, w, 22)];
     roomTitle.text = @"本机房间码（每次启动随机生成）";
     roomTitle.font = [UIFont boldSystemFontOfSize:14];
+    roomTitle.textColor = [UIColor labelColor];
     [self.view addSubview:roomTitle];
 
     self.roomCodeLabel = [[UILabel alloc] initWithFrame:CGRectMake(x, 226, w, 64)];
@@ -45,10 +47,10 @@
     self.roomCodeLabel.font = [UIFont monospacedSystemFontOfSize:38 weight:UIFontWeightBold];
     self.roomCodeLabel.textAlignment = NSTextAlignmentCenter;
     self.roomCodeLabel.textColor = [UIColor labelColor];
-    self.roomCodeLabel.backgroundColor = [UIColor whiteColor];
+    self.roomCodeLabel.backgroundColor = [UIColor secondarySystemBackgroundColor];
     self.roomCodeLabel.layer.cornerRadius = 14;
     self.roomCodeLabel.layer.borderWidth = 1.5;
-    self.roomCodeLabel.layer.borderColor = [UIColor systemBlueColor].CGColor;
+    self.roomCodeLabel.layer.borderColor = [UIColor colorWithRed:0.17 green:0.48 blue:0.96 alpha:1.0].CGColor;
     self.roomCodeLabel.clipsToBounds = YES;
     [self.view addSubview:self.roomCodeLabel];
 
@@ -62,10 +64,13 @@
     UILabel *serverTitle = [[UILabel alloc] initWithFrame:CGRectMake(x, 344, w, 22)];
     serverTitle.text = @"分析服务器地址";
     serverTitle.font = [UIFont boldSystemFontOfSize:14];
+    serverTitle.textColor = [UIColor labelColor];
     [self.view addSubview:serverTitle];
 
     self.serverField = [[UITextField alloc] initWithFrame:CGRectMake(x, 370, w, 44)];
     self.serverField.text = [ServerClient baseURL];
+    self.serverField.textColor = [UIColor labelColor];
+    self.serverField.tintColor = [UIColor systemBlueColor];
     self.serverField.borderStyle = UITextBorderStyleRoundedRect;
     self.serverField.keyboardType = UIKeyboardTypeURL;
     self.serverField.autocorrectionType = UITextAutocorrectionTypeNo;

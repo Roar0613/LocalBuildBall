@@ -96,10 +96,18 @@ extern void FBSystemShellInitialize(id block);
 
     __weak typeof(self) weakSelf = self;
     self.ballController.onHidden = ^{
-        [weakSelf.tapMonitor start];
+        AppDelegate *strong = weakSelf;
+        if (!strong) return;
+        // 长按隐藏时连窗口一起隐藏：此时窗口不拦截任何触摸，三连击监听接管唤回
+        strong.overlayWindowIsTouch.hidden = YES;
+        [strong.tapMonitor start];
     };
     self.ballController.onRevealed = ^{
-        [weakSelf.tapMonitor stop];
+        AppDelegate *strong = weakSelf;
+        if (!strong) return;
+        // 只有真正显示悬浮球时才显示悬浮窗
+        if (strong.overlayWindowIsTouch) strong.overlayWindowIsTouch.hidden = NO;
+        [strong.tapMonitor stop];
     };
     self.tapMonitor.onTripleTap = ^{
         [weakSelf.ballController revealBall];
@@ -138,14 +146,15 @@ extern void FBSystemShellInitialize(id block);
 - (void)overlaySceneDidConnect:(UIWindow *)overlayWindow {
     self.overlayWindowIsTouch = overlayWindow;
     self.overlaySceneConnected = YES;
-    // 悬浮球随悬浮场景连接即显示（参照 edgevolume）：它本身是 SpringBoard 托管的前台场景，
-    // 窗口只包住球那一小块，不需要任何「显示/切换」逻辑，打开 App 就能看到，退后台继续存在。
+    // 初始保持隐藏：用户点「显示悬浮球并切到后台」后才显示悬浮球，避免设置页阶段就出现球
+    overlayWindow.hidden = YES;
     [[NSNotificationCenter defaultCenter] postNotificationName:@"LBOverlayStatusChangedNotification" object:nil];
 }
 
 - (void)requestShowFloatingBall {
-    // 球已经在顶层悬浮场景里了；这里只需要确保保活，然后请 SpringBoard 回桌面。
+    // 用户明确点击按钮后才显示悬浮窗与悬浮球，然后请 SpringBoard 回桌面
     [self startKeepAlive];
+    self.overlayWindowIsTouch.hidden = NO;
     [self.ballController revealBall];
     [self returnToHomeScreen];
     [[NSNotificationCenter defaultCenter] postNotificationName:@"LBOverlayStatusChangedNotification" object:nil];
@@ -187,6 +196,9 @@ extern void FBSystemShellInitialize(id block);
 
 - (NSString *)overlayDiagnosticText {
     if (self.overlaySceneConnected) {
+        if (self.overlayWindowIsTouch.hidden) {
+            return @"悬浮球已就绪（点击下方绿色按钮后才会显示）";
+        }
         return @"悬浮球已显示在其他应用之上";
     }
     if (self.sceneCreateError.length) {
