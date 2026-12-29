@@ -21,6 +21,8 @@ extern NSString *const LBFloatingSceneIdentifier;
 @property (nonatomic, strong) BuildBallController *ballController;
 /// 隐藏状态下三连击屏幕中心唤回监听
 @property (nonatomic, strong) TripleTapMonitor *tapMonitor;
+/// 让主应用退到后台，只保留系统级悬浮球（私有 -[UIApplication suspend]）
+- (void)suspendMainApp;
 
 @end
 

@@ -6,6 +6,7 @@
 #import "AppDelegate.h"
 #import "UIKitPrivate.h"
 #import "Window.h"
+#import <objc/message.h>
 
 NSString *const LBFloatingSceneIdentifier = @"localbuild.ball";
 
@@ -77,10 +78,39 @@ extern void FBSystemShellInitialize(id block);
         [weakSelf.ballController revealBall];
     };
 
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(overlaySceneReady)
+                                                 name:@"LBOverlaySceneReadyNotification"
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(suspendMainApp)
+                                                 name:@"LBRequestSuspendNotification"
+                                               object:nil];
+
     FBSystemShellInitialize(^(id a){
         weakSelf.floatingSceneBinder = [weakSelf createFloatingSceneWithIdentifier:LBFloatingSceneIdentifier];
     });
     return YES;
+}
+
+- (void)overlaySceneReady {
+    // 已保存过服务器地址时，打开 App 即自动显示悬浮球并退到后台。
+    NSString *saved = [[NSUserDefaults standardUserDefaults] stringForKey:@"LBServerBaseURL"];
+    if (saved.length && ![saved isEqualToString:@"http://192.168.1.100:8000"]) {
+        [self.ballController revealBall];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            [self suspendMainApp];
+        });
+    }
+}
+
+- (void)suspendMainApp {
+    UIApplication *app = [UIApplication sharedApplication];
+    SEL sel = NSSelectorFromString(@"suspend");
+    if ([app respondsToSelector:sel]) {
+        ((void (*)(id, SEL))objc_msgSend)(app, sel);
+    }
 }
 
 #pragma mark - UISceneSession lifecycle

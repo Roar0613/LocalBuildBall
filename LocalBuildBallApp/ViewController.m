@@ -27,7 +27,7 @@
     [self.view addSubview:title];
 
     UILabel *hint = [[UILabel alloc] initWithFrame:CGRectMake(x, 98, w, 96)];
-    hint.text = @"打开 App 一次后返回桌面，悬浮球即常驻全局。\n\n点球 →「抓取当前帧」上传到服务器自动识别我方/敌方英雄与装备；点球 →「退出」关闭。\n长按球 1 秒隐藏；隐藏后在屏幕正中心三连击唤回。";
+    hint.text = @"首次打开请填写分析服务器地址并保存，再点「显示悬浮球并切到后台」：本页会自动退到后台，屏幕只留悬浮球，直接回游戏使用。\n\n点球 →「抓取当前帧」自动上传并识别敌我英雄与装备；点球 →「退出」关闭。\n长按球 1 秒隐藏；隐藏后在屏幕正中心三连击唤回。";
     hint.font = [UIFont systemFontOfSize:13.5];
     hint.textColor = [UIColor secondaryLabelColor];
     hint.numberOfLines = 0;
@@ -59,7 +59,7 @@
     reveal.frame = CGRectMake(x, 356, w, 44);
     reveal.backgroundColor = [UIColor systemGreenColor];
     reveal.layer.cornerRadius = 10;
-    [reveal setTitle:@"显示悬浮球" forState:UIControlStateNormal];
+    [reveal setTitle:@"显示悬浮球并切到后台" forState:UIControlStateNormal];
     [reveal setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
     [reveal addTarget:self action:@selector(revealTapped) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:reveal];
@@ -79,9 +79,18 @@
 }
 
 - (void)revealTapped {
+    [self.serverField resignFirstResponder];
+    NSString *address = [self.serverField.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (address.length) [ServerClient setBaseURL:address];
+
     AppDelegate *app = (AppDelegate *)[UIApplication sharedApplication].delegate;
     [app.ballController revealBall];
-    self.statusLabel.text = @"悬浮球已显示，返回王者即可使用。";
+    self.statusLabel.text = @"悬浮球已显示，正在自动切到后台…";
+    // 等浮窗渲染一帧后再把主场景挂起，避免切换动画把球盖掉。
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"LBRequestSuspendNotification" object:nil];
+    });
 }
 
 @end
