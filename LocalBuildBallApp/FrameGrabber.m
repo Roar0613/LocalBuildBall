@@ -6,6 +6,9 @@
 #import <dlfcn.h>
 #import <spawn.h>
 #import <sys/wait.h>
+#import <unistd.h>
+#import <sys/stat.h>
+#import <string.h>
 
 typedef struct __IOSurface *IOSurfaceRef;
 typedef UIImage * NS_RETURNS_RETAINED (*LBUICreateScreenUIImageFn)(void);
@@ -116,38 +119,21 @@ extern char **environ;
     });
 }
 
-#pragma mark - Path 0: root helper (uid 0, sees the real composited screen)
+#pragma mark - Path 0: root capture (uid 0, sees the real composited screen)
 
-+ (nullable NSData *)tryRootHelper {
-    NSString *helperPath = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"capture-helper"];
-    if (![[NSFileManager defaultManager] isExecutableFileAtPath:helperPath]) {
-        [self lbNote:@"root-helper" result:@"bundle 中没有 capture-helper"];
-        return nil;
-    }
+// persona spawn 需要的三个私有接口（参照 opa334/TrollStore Shared/TSUtil.m spawnRoot），
+// 在 lbSpawnRootBinary 内 dlsym 解析。
 
-    // TrollStore persona 方式以 root 拉起（参照 opa334/TrollStore Shared/TSUtil.m spawnRoot）
-    typedef int (*LBPersonaFlagFn)(const posix_spawnattr_t *, uid_t, uint32_t);
-    typedef int (*LBPersonaUidFn)(const posix_spawnattr_t *, uid_t);
-    static LBPersonaFlagFn setPersona = NULL;
-    static LBPersonaUidFn setPersonaUid = NULL;
-    static LBPersonaUidFn setPersonaGid = NULL;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        setPersona = (LBPersonaFlagFn)dlsym(RTLD_DEFAULT, "posix_spawnattr_set_persona_np");
-        setPersonaUid = (LBPersonaUidFn)dlsym(RTLD_DEFAULT, "posix_spawnattr_set_persona_uid_np");
-        setPersonaGid = (LBPersonaUidFn)dlsym(RTLD_DEFAULT, "posix_spawnattr_set_persona_gid_np");
-    });
-    if (!setPersona || !setPersonaUid || !setPersonaGid) {
-        [self lbNote:@"root-helper" result:@"persona 接口未找到"];
-        return nil;
-    }
-
-    NSString *dir = NSTemporaryDirectory();
-    NSString *jpegPath = [dir stringByAppendingPathComponent:@"lb_capture.jpg"];
-    NSString *logPath = [dir stringByAppendingPathComponent:@"lb_capture.log"];
-    NSFileManager *fm = [NSFileManager defaultManager];
-    [fm removeItemAtPath:jpegPath error:nil];
-    [fm removeItemAtPath:logPath error:nil];
+/// 用 persona 方式以 uid 0 spawn binPath（argMode 非空时插在 argv[1]）。
+/// 返回原始 wait status（spawn 失败返回负的 errno）。
++ (int)lbSpawnRootBinary:(NSString *)binPath
+                 argMode:(nullable NSString *)argMode
+                jpegPath:(NSString *)jpegPath
+                  logPath:(NSString *)logPath {
+    LBPersonaFlagFn setPersona = (LBPersonaFlagFn)dlsym(RTLD_DEFAULT, "posix_spawnattr_set_persona_np");
+    LBPersonaUidFn setPersonaUid = (LBPersonaUidFn)dlsym(RTLD_DEFAULT, "posix_spawnattr_set_persona_uid_np");
+    LBPersonaUidFn setPersonaGid = (LBPersonaUidFn)dlsym(RTLD_DEFAULT, "posix_spawnattr_set_persona_gid_np");
+    if (!setPersona || !setPersonaUid || !setPersonaGid) return -2;
 
     posix_spawnattr_t attr;
     posix_spawnattr_init(&attr);
@@ -155,32 +141,85 @@ extern char **environ;
     setPersonaUid(&attr, 0);
     setPersonaGid(&attr, 0);
 
-    char *argv[] = {
-        (char *)[helperPath UTF8String],
-        (char *)[jpegPath UTF8String],
-        (char *)[logPath UTF8String],
-        NULL
-    };
+    NSMutableArray<NSString *> *args = [NSMutableArray arrayWithObject:binPath];
+    if (argMode) [args addObject:argMode];
+    [args addObject:jpegPath];
+    [args addObject:logPath];
+    char *argv[8] = {0};
+    int i = 0;
+    for (NSString *a in args) {
+        if (i >= 6) break;
+        argv[i++] = (char *)a.UTF8String; // 字符串由 args 数组保活，spawn 同步等待，安全
+    }
+    argv[i] = NULL;
+
     pid_t pid = -1;
-    int spawnError = posix_spawn(&pid, [helperPath UTF8String], NULL, &attr, argv, environ);
+    int spawnError = posix_spawn(&pid, [binPath UTF8String], NULL, &attr, argv, environ);
     posix_spawnattr_destroy(&attr);
-    if (spawnError != 0) {
-        [self lbNote:@"root-helper" result:[NSString stringWithFormat:@"spawn 失败 errno=%d", spawnError]];
-        return nil;
-    }
-    int status = -1;
+    if (spawnError != 0) return -spawnError;
+    int status = 0;
     waitpid(pid, &status, 0);
+    return status;
+}
 
-    NSData *jpeg = [NSData dataWithContentsOfFile:jpegPath];
-    NSString *log = [NSString stringWithContentsOfFile:logPath encoding:NSUTF8StringEncoding error:nil] ?: @"";
-    [fm removeItemAtPath:jpegPath error:nil];
-    [fm removeItemAtPath:logPath error:nil];
++ (NSString *)lbDecodeStatus:(int)status {
+    if (status < 0) return [NSString stringWithFormat:@"spawn 失败 errno=%d", -status];
+    if (WIFSIGNALED(status)) return [NSString stringWithFormat:@"sig=%d(进程被系统杀死)", WTERMSIG(status)];
+    if (WIFEXITED(status)) return [NSString stringWithFormat:@"exit=%d", WEXITSTATUS(status)];
+    return [NSString stringWithFormat:@"raw=%d", status];
+}
 
-    if (jpeg.length > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0) {
-        return jpeg;
++ (NSString *)lbClampLog:(NSString *)log {
+    if (!log.length) return @"无日志";
+    NSString *flat = [log stringByReplacingOccurrencesOfString:@"\n" withString:@" | "];
+    if (flat.length > 320) flat = [[flat substringToIndex:320] stringByAppendingString:@"…"];
+    return flat;
+}
+
++ (nullable NSData *)tryRootHelper {
+    NSString *dir = NSTemporaryDirectory();
+    NSString *jpegPath = [dir stringByAppendingPathComponent:@"lb_capture.jpg"];
+    NSString *logPath = [dir stringByAppendingPathComponent:@"lb_capture.log"];
+    NSFileManager *fm = [NSFileManager defaultManager];
+
+    // 首选：把 App 自己的主程序以 root 再拉起一次。
+    // 独立的 capture-helper 二进制会被 AMFI SIGKILL（真机诊断 exit=9 且无日志，
+    // 因 TrollStore 只给主程序打可信签名），而主程序签名一定被系统认可。
+    NSString *selfPath = [[NSBundle mainBundle] executablePath];
+    if (selfPath.length > 0) {
+        [fm removeItemAtPath:jpegPath error:nil];
+        [fm removeItemAtPath:logPath error:nil];
+        int status = [self lbSpawnRootBinary:selfPath argMode:@"--lb-root-helper" jpegPath:jpegPath logPath:logPath];
+        NSData *jpeg = [NSData dataWithContentsOfFile:jpegPath];
+        NSString *log = [NSString stringWithContentsOfFile:logPath encoding:NSUTF8StringEncoding error:nil] ?: @"";
+        [fm removeItemAtPath:jpegPath error:nil];
+        [fm removeItemAtPath:logPath error:nil];
+        if (jpeg.length > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+            return jpeg;
+        }
+        [self lbNote:@"root-self" result:[NSString stringWithFormat:@"%@ %@",
+            [self lbDecodeStatus:status], [self lbClampLog:log]]];
+    } else {
+        [self lbNote:@"root-self" result:@"主程序路径为空"];
     }
-    NSString *reason = log.length ? [log stringByReplacingOccurrencesOfString:@"\n" withString:@" | "] : @"无日志";
-    [self lbNote:@"root-helper" result:[NSString stringWithFormat:@"exit=%d %@", status, reason]];
+
+    // 兜底：bundle 内的独立 capture-helper（部分系统版本/安装流程下可被签名认可）
+    NSString *helperPath = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"capture-helper"];
+    if ([fm isExecutableFileAtPath:helperPath]) {
+        [fm removeItemAtPath:jpegPath error:nil];
+        [fm removeItemAtPath:logPath error:nil];
+        int status = [self lbSpawnRootBinary:helperPath argMode:nil jpegPath:jpegPath logPath:logPath];
+        NSData *jpeg = [NSData dataWithContentsOfFile:jpegPath];
+        NSString *log = [NSString stringWithContentsOfFile:logPath encoding:NSUTF8StringEncoding error:nil] ?: @"";
+        [fm removeItemAtPath:jpegPath error:nil];
+        [fm removeItemAtPath:logPath error:nil];
+        if (jpeg.length > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+            return jpeg;
+        }
+        [self lbNote:@"root-helper" result:[NSString stringWithFormat:@"%@ %@",
+            [self lbDecodeStatus:status], [self lbClampLog:log]]];
+    }
+
     return nil;
 }
 
@@ -426,3 +465,273 @@ extern char **environ;
 }
 
 @end
+
+#pragma mark - Root self-helper mode
+// 本程序被 FrameGrabber 用 persona 方式以 uid 0 再次拉起（argv[1] == "--lb-root-helper"）时
+// 走这里：root 进程能拿到完整合成画面（icli / TrollVNC / DiCoy 同上下文），
+// 不写相册、不触发截屏动画、逐通道落盘日志便于真机诊断。
+
+static NSMutableString *lbHelperLogText = nil;
+
+static void lbHelperLog(NSString *fmt, ...) NS_FORMAT_FUNCTION(1, 2);
+static void lbHelperLog(NSString *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    NSString *line = [[NSString alloc] initWithFormat:fmt arguments:ap];
+    va_end(ap);
+    if (!lbHelperLogText) lbHelperLogText = [NSMutableString new];
+    [lbHelperLogText appendFormat:@"%@\n", line];
+}
+
+static void lbHelperFlush(NSString *logPath) {
+    if (lbHelperLogText && logPath.length) {
+        [lbHelperLogText writeToFile:logPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    }
+}
+
+static BOOL lbHelperMeaningful(CGImageRef img, double *outSd, double *outMean) {
+    if (!img) return NO;
+    size_t w = CGImageGetWidth(img), h = CGImageGetHeight(img);
+    if (w < 320 || h < 320) return NO;
+    unsigned char px[24 * 24];
+    memset(px, 0, sizeof(px));
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceGray();
+    if (!cs) return NO;
+    CGContextRef ctx = CGBitmapContextCreate(px, 24, 24, 8, 24, cs, kCGImageAlphaNone);
+    CGColorSpaceRelease(cs);
+    if (!ctx) return NO;
+    CGContextSetInterpolationQuality(ctx, kCGInterpolationMedium);
+    CGContextDrawImage(ctx, CGRectMake(0, 0, 24, 24), img);
+    CGContextRelease(ctx);
+    const int count = 24 * 24;
+    double sum = 0;
+    for (int i = 0; i < count; i++) sum += px[i];
+    double mean = sum / count;
+    double var = 0;
+    for (int i = 0; i < count; i++) { double d = px[i] - mean; var += d * d; }
+    double sd = sqrt(var / count);
+    if (outSd) *outSd = sd;
+    if (outMean) *outMean = mean;
+    return sd >= 1.2 && mean > 1.0 && mean < 254.0;
+}
+
+/// CG-only JPEG 写盘（先重绘 RGBA 位图再编码，最长边压到 maxSide）
+static BOOL lbHelperWriteJPEG(CGImageRef img, NSString *path, CGFloat maxSide, NSString **info) {
+    if (!img || !info) return NO;
+    size_t w = CGImageGetWidth(img), h = CGImageGetHeight(img);
+    CGFloat f = 1.0;
+    CGFloat longEdge = (CGFloat)MAX(w, h);
+    if (longEdge > maxSide) f = maxSide / longEdge;
+    size_t tw = MAX(1, (size_t)round(w * f));
+    size_t th = MAX(1, (size_t)round(h * f));
+
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(NULL, tw, th, 8, 0, cs,
+                                             kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(cs);
+    if (!ctx) { *info = @"位图上下文创建失败"; return NO; }
+    CGContextSetInterpolationQuality(ctx, kCGInterpolationMedium);
+    CGContextDrawImage(ctx, CGRectMake(0, 0, tw, th), img);
+    CGImageRef scaled = CGBitmapContextCreateImage(ctx);
+    CGContextRelease(ctx);
+
+    CFURLRef url = (__bridge CFURLRef)[NSURL fileURLWithPath:path];
+    CGImageDestinationRef dest = CGImageDestinationCreateWithURL(url, CFSTR("public.jpeg"), 1, NULL);
+    BOOL ok = NO;
+    if (dest) {
+        NSDictionary *opts = @{ (__bridge NSString *)kCGImageDestinationLossyCompressionQuality: @0.85 };
+        CGImageDestinationAddImage(dest, scaled, (__bridge CFDictionaryRef)opts);
+        ok = CGImageDestinationFinalize(dest);
+        CFRelease(dest);
+    } else {
+        *info = @"JPEG destination 创建失败";
+    }
+    if (ok) {
+        *info = [NSString stringWithFormat:@"%zux%zu → %lux%lu", (size_t)w, (size_t)h, (unsigned long)tw, (unsigned long)th];
+    }
+    if (scaled) CGImageRelease(scaled);
+    return ok;
+}
+
+typedef UIImage * NS_RETURNS_RETAINED (*LBCaptureScreenUIImageFn)(void);
+typedef CGImageRef (*LBCaptureCGImageFromIOSurfaceFn)(IOSurfaceRef surface);
+typedef CGImageRef (*LBCaptureCARenderServerFn)(uint32_t serverPort, CFStringRef displayName, CFDictionaryRef options);
+typedef int32_t (*LBCaptureIOGetMainDisplayFn)(void **outFb);
+typedef int32_t (*LBCaptureIOOpenByNameFn)(CFStringRef name, void **outFb);
+typedef int32_t (*LBCaptureIOGetLayerDefaultSurfaceFn)(void *fb, int layer, IOSurfaceRef *outSurface);
+
+int LBCaptureHelperMain(int argc, char *argv[]) {
+    @autoreleasepool {
+        if (argc < 4) return 2;
+        NSString *jpegPath = [NSString stringWithUTF8String:argv[2]];
+        NSString *logPath = [NSString stringWithUTF8String:argv[3]];
+        lbHelperLogText = [NSMutableString stringWithFormat:@"helper-start uid=%d euid=%d\n", getuid(), geteuid()];
+        lbHelperFlush(logPath);
+        alarm(25); // 防止任何通道挂死拖住 App（超时表现为 sig=14）
+
+        NSData *jpeg = nil;
+        NSString *method = nil;
+        LBCaptureCGImageFromIOSurfaceFn cgFn = (LBCaptureCGImageFromIOSurfaceFn)dlsym(RTLD_DEFAULT, "UICreateCGImageFromIOSurface");
+        if (!cgFn) {
+            void *ui = dlopen("/System/Library/PrivateFrameworks/UIKitCore.framework/UIKitCore", RTLD_LAZY);
+            if (ui) cgFn = (LBCaptureCGImageFromIOSurfaceFn)dlsym(ui, "UICreateCGImageFromIOSurface");
+        }
+
+        // 1) _UICreateScreenUIImage（root 上下文，icli 在 iOS 17.1.1 实测有效）
+        {
+            LBCaptureScreenUIImageFn screenFn = (LBCaptureScreenUIImageFn)dlsym(RTLD_DEFAULT, "_UICreateScreenUIImage");
+            if (!screenFn) {
+                void *ui = dlopen("/System/Library/PrivateFrameworks/UIKitCore.framework/UIKitCore", RTLD_LAZY);
+                if (ui) screenFn = (LBCaptureScreenUIImageFn)dlsym(ui, "_UICreateScreenUIImage");
+            }
+            if (screenFn) {
+                @try {
+                    UIImage *img = screenFn();
+                    double sd = 0, mean = 0;
+                    if (!img || !img.CGImage) {
+                        lbHelperLog(@"ui-screen: 返回空图");
+                    } else if (!lbHelperMeaningful(img.CGImage, &sd, &mean)) {
+                        lbHelperLog(@"ui-screen: 死帧 sd=%.2f mean=%.2f", sd, mean);
+                    } else {
+                        NSString *info = @"";
+                        if (lbHelperWriteJPEG(img.CGImage, jpegPath, 2048.0, &info)) {
+                            jpeg = [NSData dataWithContentsOfFile:jpegPath];
+                            method = @"ui-screen";
+                            lbHelperLog(@"ui-screen: OK %@ sd=%.2f", info, sd);
+                        } else {
+                            lbHelperLog(@"ui-screen: 编码失败 %@", info);
+                        }
+                    }
+                } @catch (NSException *e) {
+                    lbHelperLog(@"ui-screen: 异常 %@", e.name);
+                }
+            } else {
+                lbHelperLog(@"ui-screen: 符号未找到");
+            }
+            lbHelperFlush(logPath);
+        }
+
+        // 2) CARenderServerCaptureDisplay
+        if (!jpeg) {
+            void *qc = dlopen("/System/Library/Frameworks/QuartzCore.framework/QuartzCore", RTLD_LAZY);
+            LBCaptureCARenderServerFn cap = (LBCaptureCARenderServerFn)dlsym(qc ?: RTLD_DEFAULT, "CARenderServerCaptureDisplay");
+            if (cap) {
+                for (NSString *name in @[@"LCD", @"Main"]) {
+                    @try {
+                        CGImageRef cg = cap(0, (__bridge CFStringRef)name, NULL);
+                        if (!cg) continue;
+                        double sd = 0, mean = 0;
+                        if (!lbHelperMeaningful(cg, &sd, &mean)) { CGImageRelease(cg); lbHelperLog(@"render-server(%@): 死帧 sd=%.2f", name, sd); continue; }
+                        NSString *info = @"";
+                        BOOL ok = lbHelperWriteJPEG(cg, jpegPath, 2048.0, &info);
+                        CGImageRelease(cg);
+                        if (ok) { jpeg = [NSData dataWithContentsOfFile:jpegPath]; method = @"render-server"; lbHelperLog(@"render-server(%@): OK %@", name, info); break; }
+                        lbHelperLog(@"render-server(%@): 编码失败 %@", name, info);
+                    } @catch (NSException *e) {
+                        lbHelperLog(@"render-server(%@): 异常 %@", name, e.name);
+                    }
+                }
+                if (!jpeg) lbHelperLog(@"render-server: 无可用画面");
+            } else {
+                lbHelperLog(@"render-server: 符号未找到");
+            }
+            lbHelperFlush(logPath);
+        }
+
+        // 3) +[UIWindow createScreenIOSurface]
+        if (!jpeg) {
+            SEL sel = NSSelectorFromString(@"createScreenIOSurface");
+            if (![UIWindow respondsToSelector:sel] || !cgFn) {
+                lbHelperLog(@"screen-iosurface: 接口不存在");
+            } else {
+                @try {
+                    IOSurfaceRef (*call)(id, SEL) = (IOSurfaceRef (*)(id, SEL))objc_msgSend;
+                    IOSurfaceRef surface = call([UIWindow class], sel);
+                    if (!surface) {
+                        lbHelperLog(@"screen-iosurface: surface 为空");
+                    } else {
+                        CGImageRef cg = cgFn(surface);
+                        CFRelease(surface);
+                        if (!cg) {
+                            lbHelperLog(@"screen-iosurface: CGImage 转换失败");
+                        } else {
+                            double sd = 0, mean = 0;
+                            if (!lbHelperMeaningful(cg, &sd, &mean)) {
+                                lbHelperLog(@"screen-iosurface: 死帧 sd=%.2f mean=%.2f", sd, mean);
+                            } else {
+                                NSString *info = @"";
+                                if (lbHelperWriteJPEG(cg, jpegPath, 2048.0, &info)) {
+                                    jpeg = [NSData dataWithContentsOfFile:jpegPath];
+                                    method = @"screen-iosurface";
+                                    lbHelperLog(@"screen-iosurface: OK %@", info);
+                                } else {
+                                    lbHelperLog(@"screen-iosurface: 编码失败 %@", info);
+                                }
+                            }
+                            CGImageRelease(cg);
+                        }
+                    }
+                } @catch (NSException *e) {
+                    lbHelperLog(@"screen-iosurface: 异常 %@", e.name);
+                }
+            }
+            lbHelperFlush(logPath);
+        }
+
+        // 4) IOMobileFramebuffer
+        if (!jpeg) {
+            void *handle = dlopen("/System/Library/PrivateFrameworks/IOMobileFramebuffer.framework/IOMobileFramebuffer", RTLD_LAZY);
+            if (!handle) handle = dlopen("/System/Library/Frameworks/IOMobileFramebuffer.framework/IOMobileFramebuffer", RTLD_LAZY);
+            LBCaptureIOGetLayerDefaultSurfaceFn getSurface = handle ? (LBCaptureIOGetLayerDefaultSurfaceFn)dlsym(handle, "IOMobileFramebufferGetLayerDefaultSurface") : NULL;
+            LBCaptureIOGetMainDisplayFn getMain = handle ? (LBCaptureIOGetMainDisplayFn)dlsym(handle, "IOMobileFramebufferGetMainDisplay") : NULL;
+            LBCaptureIOOpenByNameFn openByName = handle ? (LBCaptureIOOpenByNameFn)dlsym(handle, "IOMobileFramebufferOpenByName") : NULL;
+            if (!handle || !getSurface || !cgFn) {
+                lbHelperLog(@"framebuffer: 框架/符号未找到");
+            } else {
+                void *fb = NULL;
+                if (getMain) getMain(&fb);
+                if (!fb && openByName) openByName(CFSTR("primary"), &fb);
+                if (!fb) {
+                    lbHelperLog(@"framebuffer: 显示器打开失败");
+                } else {
+                    IOSurfaceRef surface = NULL;
+                    getSurface(fb, 0, &surface);
+                    if (!surface) {
+                        lbHelperLog(@"framebuffer: surface 获取失败");
+                    } else {
+                        CGImageRef cg = cgFn(surface);
+                        if (!cg) {
+                            lbHelperLog(@"framebuffer: CGImage 转换失败");
+                        } else {
+                            double sd = 0, mean = 0;
+                            if (!lbHelperMeaningful(cg, &sd, &mean)) {
+                                lbHelperLog(@"framebuffer: 死帧 sd=%.2f mean=%.2f", sd, mean);
+                            } else {
+                                NSString *info = @"";
+                                if (lbHelperWriteJPEG(cg, jpegPath, 2048.0, &info)) {
+                                    jpeg = [NSData dataWithContentsOfFile:jpegPath];
+                                    method = @"framebuffer";
+                                    lbHelperLog(@"framebuffer: OK %@", info);
+                                } else {
+                                    lbHelperLog(@"framebuffer: 编码失败 %@", info);
+                                }
+                            }
+                            CGImageRelease(cg);
+                        }
+                    }
+                }
+            }
+            lbHelperFlush(logPath);
+        }
+
+        if (jpeg.length > 0) {
+            chmod([jpegPath UTF8String], 0666);
+            [lbHelperLogText appendFormat:@"FINAL method=%@ bytes=%lu", method ?: @"?", (unsigned long)jpeg.length];
+            lbHelperFlush(logPath);
+            return 0;
+        }
+        [lbHelperLogText appendFormat:@"FINAL failed"];
+        lbHelperFlush(logPath);
+        return 1;
+    }
+}
