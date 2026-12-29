@@ -1,6 +1,7 @@
 #import "ServerClient.h"
 
 static NSString *const LBServerURLKey = @"LBServerBaseURL";
+static NSString *const LBRoomCodeKey = @"LBRoomCode";
 
 @implementation ServerClient
 
@@ -16,9 +17,38 @@ static NSString *const LBServerURLKey = @"LBServerBaseURL";
     [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
++ (NSString *)normalizeRoom:(NSString *)room {
+    NSString *lower = [(room ?: @"") lowercaseString];
+    NSCharacterSet *allowed = [NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyz0123456789_-"];
+    NSMutableString *out = [NSMutableString string];
+    for (NSUInteger i = 0; i < lower.length && out.length < 40; i++) {
+        unichar c = [lower characterAtIndex:i];
+        if ([allowed characterIsMember:c]) [out appendFormat:@"%C", c];
+    }
+    return [out copy];
+}
+
++ (NSString *)roomCode {
+    return [self normalizeRoom:[[NSUserDefaults standardUserDefaults] stringForKey:LBRoomCodeKey]];
+}
+
++ (void)setRoomCode:(NSString *)room {
+    NSString *clean = [self normalizeRoom:room];
+    [[NSUserDefaults standardUserDefaults] setObject:clean forKey:LBRoomCodeKey];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
 + (void)analyzeFrame:(NSData *)jpeg
           completion:(void (^)(NSDictionary * _Nullable, NSError * _Nullable))completion {
-    NSString *urlString = [NSString stringWithFormat:@"%@/api/frames/full-analyze", [self baseURL]];
+    NSString *base = [self baseURL];
+    NSString *room = [self roomCode];
+    NSString *urlString;
+    if (room.length) {
+        NSString *encoded = [room stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
+        urlString = [NSString stringWithFormat:@"%@/api/frames/full-analyze?room=%@", base, encoded];
+    } else {
+        urlString = [NSString stringWithFormat:@"%@/api/frames/full-analyze", base];
+    }
     NSURL *url = [NSURL URLWithString:urlString];
     if (!url) {
         completion(nil, [NSError errorWithDomain:@"LocalBuildBall" code:10
@@ -29,6 +59,7 @@ static NSString *const LBServerURLKey = @"LBServerBaseURL";
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
     req.HTTPMethod = @"POST";
     req.timeoutInterval = 45;
+    if (room.length) [req setValue:room forHTTPHeaderField:@"X-Room-Code"];
 
     [req setValue:@"image/jpeg" forHTTPHeaderField:@"Content-Type"];
     req.HTTPBody = jpeg;
