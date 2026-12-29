@@ -2,25 +2,30 @@
 //  AppDelegate.m
 //  LocalBuildBall
 //  Based on lixuqiang888/IOSFullScreenOverlayWindow-TrollStore (SysView)
+//  and fushanhuang/edgevolume / FrontboardAppLauncher (global FBScene overlay)
 //
 #import "AppDelegate.h"
 #import "UIKitPrivate.h"
 #import "Window.h"
+#import "ViewController.h"
 #import "ServerClient.h"
 #import <objc/message.h>
 #import <dlfcn.h>
 
 NSString *const LBFloatingSceneIdentifier = @"localbuild.ball";
 
-// Informal AVFoundation protocol so no framework link / header is required.
+// Informal AVFoundation protocols so no framework link / header is required.
 @interface NSObject (LBKeepAliveAudio)
 - (BOOL)setCategory:(NSString *)category error:(NSError **)error;
+- (BOOL)setCategory:(NSString *)category withOptions:(NSUInteger)options error:(NSError **)error;
 - (BOOL)setActive:(BOOL)active error:(NSError **)error;
 - (id)initWithData:(NSData *)data error:(NSError **)error;
 - (void)setNumberOfLoops:(NSInteger)loops;
 - (void)setVolume:(float)volume;
 - (BOOL)prepareToPlay;
 - (BOOL)play;
+- (void)pause;
+- (BOOL)isPlaying;
 @end
 
 @interface UIRootSceneWindow : UIWindow
@@ -41,6 +46,10 @@ NSString *const LBFloatingSceneIdentifier = @"localbuild.ball";
 @property (nonatomic, strong, nullable) NSTimer *pairTimer;
 @property (nonatomic, copy, nullable) NSString *activePairRequestId;
 @property (nonatomic, copy, nullable) NSString *handledPairRequestId;
+@property (nonatomic, strong, nullable) NSTimer *keepAliveWatchdog;
+@property (nonatomic, assign) BOOL keepAliveWanted;
+@property (nonatomic, assign) BOOL activating;
+@property (nonatomic, copy, nullable) NSString *sceneCreateError;
 @end
 
 extern void FBSystemShellInitialize(id block);
@@ -65,6 +74,7 @@ extern void FBSystemShellInitialize(id block);
     settings.foreground = YES;
     settings.interfaceOrientation = UIInterfaceOrientationPortrait;
     settings.deviceOrientationEventsEnabled = YES;
+    settings.interruptionPolicy = 0;
     [settings.ignoreOcclusionReasons addObject:@"SystemApp"];
     parameters.settings = settings;
 
@@ -96,24 +106,126 @@ extern void FBSystemShellInitialize(id block);
         [weakSelf.ballController revealBall];
     };
 
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(overlaySceneReady)
-                                                 name:@"LBOverlaySceneReadyNotification"
-                                               object:nil];
+    [self installAudioSessionObservers];
+
     // 系统 Shell 注册必须在 didFinishLaunching 阶段完成（与参考项目一致）。
-    // 之前挪到用户点击后再调用，FrontBoard 回调时机过晚导致进程直接崩溃。
-    // 这里只注册 Shell、不创建任何浮窗 scene，因此设置页键盘与底部手势不受影响。
+    // 浮窗 scene 必须在 Shell 回调里直接创建（不要在按钮回调里、也不要在主线程上创建）：
+    // 主线程同步等待本进程 UIScene 连接会死锁，表现就是「点按钮后不出球且整个 App 卡死」。
+    // 参考项目 edgevolume / SysView 都是在这个回调里直接创建 scene。
     FBSystemShellInitialize(^(id a){
+        AppDelegate *strong = weakSelf;
+        if (!strong) return;
+        UIRootWindowScenePresentationBinder *binder = nil;
+        @try {
+            binder = [strong createFloatingSceneWithIdentifier:LBFloatingSceneIdentifier];
+        } @catch (NSException *exception) {
+            strong.sceneCreateError = exception.reason ?: @"scene_create_exception";
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
-            weakSelf.shellReady = YES;
-            if (weakSelf.pendingInstall) {
-                weakSelf.pendingInstall = NO;
-                [weakSelf installFloatingScene];
+            AppDelegate *s = weakSelf;
+            if (!s) return;
+            if (binder && !s.floatingSceneBinder) s.floatingSceneBinder = binder;
+            s.shellReady = YES;
+            if (s.pendingReveal && s.overlaySceneConnected) {
+                s.pendingReveal = NO;
+                [s activateFloatingBall];
             }
+            [[NSNotificationCenter defaultCenter] postNotificationName:@"LBOverlayStatusChangedNotification" object:nil];
         });
     });
     [self startPairingWatch];
     return YES;
+}
+
+#pragma mark - Floating ball lifecycle
+
+- (void)overlaySceneDidConnect:(UIWindow *)overlayWindow {
+    self.overlayWindowIsTouch = overlayWindow;
+    self.overlaySceneConnected = YES;
+    // 初始保持隐藏：只有用户点「显示悬浮球并切到后台」才显示，
+    // 平时不抢设置页的触摸、键盘与底部手势。
+    overlayWindow.hidden = YES;
+    if (self.pendingReveal) {
+        self.pendingReveal = NO;
+        [self activateFloatingBall];
+    }
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"LBOverlayStatusChangedNotification" object:nil];
+}
+
+- (void)requestShowFloatingBall {
+    if (self.overlaySceneConnected && self.overlayWindowIsTouch) {
+        [self activateFloatingBall];
+    } else {
+        self.pendingReveal = YES;
+    }
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"LBOverlayStatusChangedNotification" object:nil];
+}
+
+- (void)activateFloatingBall {
+    if (self.activating) return;
+    UIWindow *overlay = self.overlayWindowIsTouch;
+    if (!self.overlaySceneConnected || !overlay) return;
+    self.activating = YES;
+
+    // 先把静音保活会话建立起来，再离开前台。
+    // 没有后台运行资格时进程会被系统挂起，悬浮球会“冻住/点不动”。
+    [self startKeepAlive];
+
+    overlay.hidden = NO;
+    [overlay makeKeyAndVisible];
+    [self.ballController revealBall];
+
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        AppDelegate *s = weakSelf;
+        if (!s) return;
+        [s returnToHomeScreen];
+        s.activating = NO;
+    });
+}
+
+- (void)returnToHomeScreen {
+    UIApplication *app = [UIApplication sharedApplication];
+    // 私有 -[UIApplication suspend]：等价于按 Home 键，把主 App 动画切到后台；
+    // 进程靠静音音频保活，前景 FBScene 的悬浮球继续显示并可交互。
+    SEL suspendSel = NSSelectorFromString(@"suspend");
+    if ([app respondsToSelector:suspendSel]) {
+        @try {
+            ((void (*)(id, SEL))objc_msgSend)(app, suspendSel);
+        } @catch (NSException *exception) {
+            // 吞掉异常，避免把“切后台”变成闪退。
+        }
+    }
+    // 兜底：个别系统版本 suspend 不生效时，直接请求打开 SpringBoard（回主屏幕）。
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.9 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        AppDelegate *s = weakSelf;
+        if (!s) return;
+        if (UIApplication.sharedApplication.applicationState == UIApplicationStateActive) {
+            [s launchSpringBoard];
+        }
+    });
+}
+
+- (void)launchSpringBoard {
+    UIApplication *app = [UIApplication sharedApplication];
+    SEL sel = NSSelectorFromString(@"launchApplicationWithIdentifier:suspended:");
+    if (![app respondsToSelector:sel]) return;
+    @try {
+        ((void (*)(id, SEL, NSString *, BOOL))objc_msgSend)(app, sel, @"com.apple.springboard", NO);
+    } @catch (NSException *exception) {
+    }
+}
+
+- (NSString *)overlayDiagnosticText {
+    if (self.overlaySceneConnected) {
+        return self.pendingReveal ? @"悬浮球场景已就绪，正在显示…" : @"悬浮球已就绪";
+    }
+    if (self.sceneCreateError.length) {
+        return [NSString stringWithFormat:@"悬浮场景创建失败：%@\n请确认用巨魔安装且 entitlements 完整", self.sceneCreateError];
+    }
+    if (self.shellReady) return @"悬浮场景已创建，等待系统连接…";
+    return @"正在注册系统 Shell…";
 }
 
 #pragma mark - Room pairing (website asks, iPad confirms)
@@ -150,18 +262,18 @@ extern void FBSystemShellInitialize(id block);
         }];
     };
 
-    // 已进入悬浮球模式（主 app 被挂起）：在系统级浮窗里弹确认面板
-    if (self.floatingSceneBinder && self.overlayWindowIsTouch) {
+    // 已进入悬浮球模式（球已显示）：在系统级浮窗里弹确认面板
+    if (self.overlaySceneConnected && self.overlayWindowIsTouch && !self.overlayWindowIsTouch.hidden) {
         [self.ballController showPairRequest:requestId completion:decide];
         return;
     }
 
-    // 前台设置页：用系统弹窗确认
+    // 前台设置页：用系统弹窗确认（只找主界面窗口，避免弹到悬浮窗上）
     UIWindow *keyWindow = nil;
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
-        if (scene.activationState != UISceneActivationStateForegroundActive || ![scene isKindOfClass:UIWindowScene.class]) continue;
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
         for (UIWindow *window in ((UIWindowScene *)scene).windows) {
-            if (window.isKeyWindow) { keyWindow = window; break; }
+            if ([window.rootViewController isKindOfClass:ViewController.class]) { keyWindow = window; break; }
         }
         if (keyWindow) break;
     }
@@ -183,85 +295,121 @@ extern void FBSystemShellInitialize(id block);
     [presenter presentViewController:alert animated:YES completion:nil];
 }
 
-- (void)installFloatingScene {
-    if (self.floatingSceneBinder) {
-        [self.ballController revealBall];
-        [self startKeepAlive];
-        return;
-    }
-    if (!self.shellReady) {
-        self.pendingInstall = YES;
-        return;
-    }
-    @try {
-        self.floatingSceneBinder = [self createFloatingSceneWithIdentifier:LBFloatingSceneIdentifier];
-    } @catch (NSException *exception) {
-        self.pendingInstall = NO;
-        // 创建失败只停留在设置页，绝不 suspend/exit，避免表现为“闪退”。
-    }
-}
-
-- (void)overlaySceneReady {
-    // 浮窗 scene 连接完成后才显示球并把主 app 切到后台。
-    [self.ballController revealBall];
-    [self startKeepAlive];
-    __weak typeof(self) weakSelf = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.65 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-        [weakSelf suspendMainApp];
-    });
-}
-
-- (void)suspendMainApp {
-    UIApplication *app = [UIApplication sharedApplication];
-    SEL sel = NSSelectorFromString(@"suspend");
-    if (![app respondsToSelector:sel]) return;
-    @try {
-        ((void (*)(id, SEL))objc_msgSend)(app, sel);
-    } @catch (NSException *exception) {
-        // 吞掉私有 API 异常，避免把“切后台”变成闪退。
-    }
-}
-
 #pragma mark - Silent audio keep-alive (runtime-loaded, no AVFoundation link)
 
+- (void)installAudioSessionObservers {
+    NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+    [nc addObserver:self selector:@selector(handleAudioInterruption:) name:@"AVAudioSessionInterruptionNotification" object:nil];
+    [nc addObserver:self selector:@selector(handleAudioRouteChange:) name:@"AVAudioSessionRouteChangeNotification" object:nil];
+    [nc addObserver:self selector:@selector(handleAudioMediaServicesLost:) name:@"AVAudioSessionMediaServicesWereLostNotification" object:nil];
+    [nc addObserver:self selector:@selector(handleAudioSecondaryHint:) name:@"AVAudioSessionSilenceSecondaryAudioHintNotification" object:nil];
+    [nc addObserver:self selector:@selector(handleAppWillEnterForeground:) name:UIApplicationWillEnterForegroundNotification object:nil];
+}
+
 - (void)startKeepAlive {
-    if (self.keepAlivePlayer) return;
+    self.keepAliveWanted = YES;
+    [self activateKeepAliveSession];
+    if (!self.keepAliveWatchdog) {
+        __weak typeof(self) weakSelf = self;
+        self.keepAliveWatchdog = [NSTimer scheduledTimerWithTimeInterval:20.0 repeats:YES block:^(NSTimer * _Nonnull timer) {
+            [weakSelf restoreKeepAliveIfNeeded];
+        }];
+    }
+}
+
+- (void)activateKeepAliveSession {
     dlopen("/System/Library/Frameworks/AVFoundation.framework/AVFoundation", RTLD_NOW);
     id session = [NSClassFromString(@"AVAudioSession") performSelector:@selector(sharedInstance)];
-    if ([session respondsToSelector:@selector(setCategory:error:)]) {
+    if (!session) return;
+
+    // 先停再建：被其他 App 抢占后直接 setCategory 可能失败。
+    if ([session respondsToSelector:@selector(setActive:error:)]) {
+        [session setActive:NO error:nil];
+    }
+    // MixWithOthers(1)：游戏播放声音时不会打断本会话；否则会话被抢占 -> 进程失去后台资格 -> 球冻住。
+    if ([session respondsToSelector:@selector(setCategory:withOptions:error:)]) {
+        [session setCategory:@"AVAudioSessionCategoryPlayback" withOptions:1 error:nil];
+    } else if ([session respondsToSelector:@selector(setCategory:error:)]) {
         [session setCategory:@"AVAudioSessionCategoryPlayback" error:nil];
     }
     if ([session respondsToSelector:@selector(setActive:error:)]) {
         [session setActive:YES error:nil];
     }
-    // 0.2 秒 8kHz / 16bit / 单声道静音 WAV，循环播放保证后台浮窗仍可响应触摸。
-    NSMutableData *wav = [NSMutableData dataWithLength:44 + 3200];
-    unsigned char *p = (unsigned char *)wav.mutableBytes;
-    memcpy(p, "RIFF", 4);
-    uint32_t riffLen = 36 + 3200; memcpy(p + 4, &riffLen, 4);
-    memcpy(p + 8, "WAVEfmt ", 8);
-    uint32_t fmtLen = 16; memcpy(p + 16, &fmtLen, 4);
-    uint16_t audioFormat = 1, channels = 1;
-    uint32_t sampleRate = 8000, byteRate = 16000;
-    uint16_t blockAlign = 2, bitsPerSample = 16;
-    memcpy(p + 20, &audioFormat, 2); memcpy(p + 22, &channels, 2);
-    memcpy(p + 24, &sampleRate, 4); memcpy(p + 28, &byteRate, 4);
-    memcpy(p + 32, &blockAlign, 2); memcpy(p + 34, &bitsPerSample, 2);
-    memcpy(p + 36, "data", 4);
-    uint32_t dataLen = 3200; memcpy(p + 40, &dataLen, 4);
 
-    Class playerClass = NSClassFromString(@"AVAudioPlayer");
-    id player = [[playerClass alloc] initWithData:wav error:nil];
-    if (!player) return;
-    [player setNumberOfLoops:-1];
-    [player setVolume:0.0];
-    [player prepareToPlay];
-    [player play];
-    self.keepAlivePlayer = player;
+    if (!self.keepAlivePlayer) {
+        // 0.2 秒 8kHz / 16bit / 单声道静音 WAV，循环播放保证后台浮窗仍可响应触摸。
+        NSMutableData *wav = [NSMutableData dataWithLength:44 + 3200];
+        unsigned char *p = (unsigned char *)wav.mutableBytes;
+        memcpy(p, "RIFF", 4);
+        uint32_t riffLen = 36 + 3200; memcpy(p + 4, &riffLen, 4);
+        memcpy(p + 8, "WAVEfmt ", 8);
+        uint32_t fmtLen = 16; memcpy(p + 16, &fmtLen, 4);
+        uint16_t audioFormat = 1, channels = 1;
+        uint32_t sampleRate = 8000, byteRate = 16000;
+        uint16_t blockAlign = 2, bitsPerSample = 16;
+        memcpy(p + 20, &audioFormat, 2); memcpy(p + 22, &channels, 2);
+        memcpy(p + 24, &sampleRate, 4); memcpy(p + 28, &byteRate, 4);
+        memcpy(p + 32, &blockAlign, 2); memcpy(p + 34, &bitsPerSample, 2);
+        memcpy(p + 36, "data", 4);
+        uint32_t dataLen = 3200; memcpy(p + 40, &dataLen, 4);
+
+        Class playerClass = NSClassFromString(@"AVAudioPlayer");
+        id player = [[playerClass alloc] initWithData:wav error:nil];
+        if (player) {
+            [player setNumberOfLoops:-1];
+            [player setVolume:0.0];
+            [player prepareToPlay];
+            self.keepAlivePlayer = player;
+        }
+    }
+    if (self.keepAlivePlayer) {
+        [self.keepAlivePlayer play];
+    }
+}
+
+- (void)restoreKeepAliveIfNeeded {
+    if (!self.keepAliveWanted) return;
+    if (self.keepAlivePlayer && [self.keepAlivePlayer isPlaying]) return;
+    [self activateKeepAliveSession];
+}
+
+- (void)handleAudioInterruption:(NSNotification *)note {
+    NSDictionary *info = note.userInfo;
+    NSNumber *typeValue = info[@"AVAudioSessionInterruptionTypeKey"];
+    NSUInteger type = [typeValue isKindOfClass:NSNumber.class] ? typeValue.unsignedIntegerValue : 0;
+    if (type == 1) return; // began：继续保持播放资格，等 ended 恢复
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [weakSelf restoreKeepAliveIfNeeded];
+    });
+}
+
+- (void)handleAudioRouteChange:(NSNotification *)note {
+    if (!self.keepAliveWanted) return;
+    if (self.keepAlivePlayer && ![self.keepAlivePlayer isPlaying]) {
+        __weak typeof(self) weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf restoreKeepAliveIfNeeded];
+        });
+    }
+}
+
+- (void)handleAudioMediaServicesLost:(NSNotification *)note {
+    if (self.keepAlivePlayer) [self.keepAlivePlayer pause];
+}
+
+- (void)handleAudioSecondaryHint:(NSNotification *)note {
+    if (self.keepAliveWanted && self.keepAlivePlayer) {
+        [self.keepAlivePlayer play];
+    }
+}
+
+- (void)handleAppWillEnterForeground:(NSNotification *)note {
+    [self restoreKeepAliveIfNeeded];
 }
 
 #pragma mark - UISceneSession lifecycle
+
 - (UISceneConfiguration *)application:(UIApplication *)application configurationForConnectingSceneSession:(UISceneSession *)connectingSceneSession options:(UISceneConnectionOptions *)options {
     return [[UISceneConfiguration alloc] initWithName:@"Default Configuration" sessionRole:connectingSceneSession.role];
 }

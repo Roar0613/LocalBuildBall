@@ -10,6 +10,20 @@ static CGFloat const kPairWidth = 306.0;
 static CGFloat const kPairHeight = 176.0;
 static NSTimeInterval const kLongPressHideSeconds = 1.0;
 
+#pragma mark - Container that lets empty areas pass touches through
+
+// 容器只负责摆放子视图；空白处 hitTest 必须返回 nil，
+// 否则浮窗会把整个屏幕的触摸都吞掉，下层游戏/桌面会点不动（用户感知就是“卡死”）。
+@interface BallContainerView : UIView
+@end
+
+@implementation BallContainerView
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *hit = [super hitTest:point withEvent:event];
+    return hit == self ? nil : hit;
+}
+@end
+
 #pragma mark - Ball view with manual drag / tap / long-press
 
 @interface BuildBallView : UIView
@@ -161,7 +175,7 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
 - (instancetype)init {
     self = [super init];
     if (self) {
-        _container = [[UIView alloc] initWithFrame:UIScreen.mainScreen.bounds];
+        _container = [[BallContainerView alloc] initWithFrame:UIScreen.mainScreen.bounds];
         _container.backgroundColor = [UIColor clearColor];
         _container.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         [self buildBall];

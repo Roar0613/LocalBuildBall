@@ -48,8 +48,11 @@
 	<string>用于读取系统截屏并上传至你指定的分析服务器，截图读取后会立即从相册删除</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
+		<!-- 必须为 true：FrontBoard 注入的悬浮 FBScene 需要作为独立 UIScene 会话连接进来，
+		     SceneDelegate 才能为它创建全局前台悬浮窗口。为 false 时系统只允许一个场景会话，
+		     悬浮场景连不进来，点按钮就会卡在等待连接、桌面也不会出现悬浮球。 -->
 		<key>UIApplicationSupportsMultipleScenes</key>
-		<false/>
+		<true/>
 		<key>UISceneConfigurations</key>
 		<dict>
 			<key>UIWindowSceneSessionRoleApplication</key>
@@ -59,8 +62,6 @@
 					<string>Default Configuration</string>
 					<key>UISceneDelegateClassName</key>
 					<string>SceneDelegate</string>
-					<key>UISceneStoryboardFile</key>
-					<string>Main</string>
 				</dict>
 			</array>
 		</dict>
@@ -71,8 +72,6 @@
 	</array>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
-	<key>UIMainStoryboardFile</key>
-	<string>Main</string>
 	<key>UIRequiredDeviceCapabilities</key>
 	<array>
 		<string>arm64</string>

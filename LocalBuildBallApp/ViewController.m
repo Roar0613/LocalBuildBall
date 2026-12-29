@@ -10,6 +10,7 @@
 @property (nonatomic, strong) UILabel *roomCodeLabel;
 @property (nonatomic, strong) UITextField *serverField;
 @property (nonatomic, strong) UILabel *statusLabel;
+@property (nonatomic, strong, nullable) NSTimer *statusTimer;
 @end
 
 @implementation ViewController
@@ -108,6 +109,27 @@
     self.roomCodeLabel.text = [ServerClient roomDisplayCode];
 }
 
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    __weak typeof(self) weakSelf = self;
+    [self.statusTimer invalidate];
+    self.statusTimer = [NSTimer scheduledTimerWithTimeInterval:0.4 repeats:YES block:^(NSTimer * _Nonnull timer) {
+        [weakSelf refreshStatus];
+    }];
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    [self.statusTimer invalidate];
+    self.statusTimer = nil;
+}
+
+- (void)refreshStatus {
+    AppDelegate *app = (AppDelegate *)[UIApplication sharedApplication].delegate;
+    if (self.statusLabel.text.length && [self.statusLabel.text hasPrefix:@"已保存"]) return;
+    self.statusLabel.text = [NSString stringWithFormat:@"%@\n本机房间码：%@", [app overlayDiagnosticText], [ServerClient roomDisplayCode]];
+}
+
 - (void)saveTapped {
     [self dismissKeyboard];
     NSString *address = [self.serverField.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
@@ -132,10 +154,8 @@
     if (address.length) [ServerClient setBaseURL:address];
 
     AppDelegate *app = (AppDelegate *)[UIApplication sharedApplication].delegate;
-    self.statusLabel.text = @"正在创建悬浮球并自动切到后台…";
-    // 此刻才安装系统级浮窗 scene；SceneDelegate 连接完成后会发出
-    // LBOverlaySceneReadyNotification，由 AppDelegate 显示球并挂起主 app。
-    [app installFloatingScene];
+    self.statusLabel.text = [NSString stringWithFormat:@"正在显示悬浮球并切到后台…\n%@", [app overlayDiagnosticText]];
+    [app requestShowFloatingBall];
 }
 
 @end
