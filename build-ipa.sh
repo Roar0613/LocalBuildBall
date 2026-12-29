@@ -8,7 +8,7 @@ APP_NAME="LocalBuildBall"
 BUNDLE_ID="com.localbuildagent.ball"
 ENTITLEMENTS="$ROOT/LocalBuildBallApp/entitlements.plist"
 BUILD_DIR="$ROOT/build"
-PRODUCT_APP="$BUILD_DIR/Build/Products/Release-iphoneos/$APP_NAME.app"
+PRODUCT_APP="$BUILD_DIR/Products/$APP_NAME.app"
 OUT_IPA="$ROOT/$APP_NAME.ipa"
 
 if [[ "$(uname)" != "Darwin" ]]; then
@@ -28,7 +28,7 @@ xcodebuild \
   -configuration Release \
   -sdk iphoneos \
   -arch arm64 \
-  -derivedDataPath "$BUILD_DIR" \
+  CONFIGURATION_BUILD_DIR="$BUILD_DIR/Products" \
   CODE_SIGNING_ALLOWED=NO \
   CODE_SIGNING_REQUIRED=NO \
   EXPANDED_CODE_SIGN_IDENTITY="" \
