@@ -70,7 +70,7 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
         CABasicAnimation *pulse = [CABasicAnimation animationWithKeyPath:@"opacity"];
         pulse.fromValue = @1.0; pulse.toValue = @0.25;
         pulse.duration = 0.45; pulse.repeatCount = HUGE_VALF;
-        pulse.autoreverse = YES;
+        pulse.autoreverses = YES;
         [self.spinner.layer addAnimation:pulse forKey:@"pulse"];
     } else {
         [self.spinner.layer removeAllAnimations];
@@ -204,7 +204,7 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
 
     UIButton *capture = [UIButton buttonWithType:UIButtonTypeSystem];
     capture.frame = CGRectMake(12, 12, kMenuWidth - 24, 38);
-    capture.setTitle(@"抓取当前帧", forState:UIControlStateNormal);
+    [capture setTitle:@"抓取当前帧" forState:UIControlStateNormal];
     capture.titleLabel.font = [UIFont boldSystemFontOfSize:15];
     capture.backgroundColor = [UIColor colorWithRed:0.10 green:0.62 blue:1.0 alpha:1];
     capture.layer.cornerRadius = 9;
@@ -214,7 +214,7 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
 
     UIButton *quit = [UIButton buttonWithType:UIButtonTypeSystem];
     quit.frame = CGRectMake(12, 58, kMenuWidth - 24, 36);
-    quit.setTitle(@"退出", forState:UIControlStateNormal);
+    [quit setTitle:@"退出" forState:UIControlStateNormal];
     quit.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
     quit.backgroundColor = [UIColor colorWithRed:0.72 green:0.18 blue:0.20 alpha:0.95];
     quit.layer.cornerRadius = 9;

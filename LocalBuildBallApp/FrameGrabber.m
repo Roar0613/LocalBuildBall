@@ -148,7 +148,7 @@ extern CGImageRef UICreateCGImageFromIOSurface(IOSurfaceRef surface);
     req.deliveryMode = PHImageRequestOptionsDeliveryModeHighQualityFormat;
     req.resizeMode = PHImageRequestOptionsResizeModeNone;
     [[PHImageManager defaultManager] requestImageDataAndOrientationForAsset:fresh options:req
-                                                         completionHandler:^(NSData * _Nullable imageData,
+                                                              resultHandler:^(NSData * _Nullable imageData,
                                                                              NSString * _Nullable dataUTI,
                                                                              CGImagePropertyOrientation orientation,
                                                                              NSDictionary * _Nullable info) {
