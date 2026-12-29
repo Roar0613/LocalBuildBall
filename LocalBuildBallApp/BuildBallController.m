@@ -296,27 +296,27 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
     if (!self.card.hidden) [rects addObject:[NSValue valueWithCGRect:cardRect]];
     if (!self.pairPanel.hidden) [rects addObject:[NSValue valueWithCGRect:pairRect]];
 
-    CGRect union = CGRectZero;
+    CGRect unionRect = CGRectZero;
     if (rects.count) {
-        union = rects.firstObject.CGRectValue;
+        unionRect = rects.firstObject.CGRectValue;
         for (NSUInteger i = 1; i < rects.count; i++) {
-            union = CGRectUnion(union, rects[i].CGRectValue);
+            unionRect = CGRectUnion(unionRect, rects[i].CGRectValue);
         }
-        union = CGRectInset(union, -kWindowPad, -kWindowPad);
+        unionRect = CGRectInset(unionRect, -kWindowPad, -kWindowPad);
         CGRect canvas = CGRectMake(0, 0, self.canvasSize.width, self.canvasSize.height);
-        union = CGRectIntersection(union, canvas);
-        if (CGRectIsNull(union) || union.size.width < 1 || union.size.height < 1) {
-            union = CGRectMake(0, 0, 1, 1);
+        unionRect = CGRectIntersection(unionRect, canvas);
+        if (CGRectIsNull(unionRect) || unionRect.size.width < 1 || unionRect.size.height < 1) {
+            unionRect = CGRectMake(0, 0, 1, 1);
         }
     } else {
         // 球已隐藏且无面板：窗口缩到 1x1，彻底不拦截任何触摸
-        union = CGRectMake(0, 0, 1, 1);
+        unionRect = CGRectMake(0, 0, 1, 1);
     }
 
-    if (!CGRectEqualToRect(win.frame, union)) win.frame = union;
-    self.container.frame = CGRectMake(0, 0, union.size.width, union.size.height);
+    if (!CGRectEqualToRect(win.frame, unionRect)) win.frame = unionRect;
+    self.container.frame = CGRectMake(0, 0, unionRect.size.width, unionRect.size.height);
 
-    CGPoint origin = union.origin;
+    CGPoint origin = unionRect.origin;
     self.ball.frame = CGRectOffset(ballRect, -origin.x, -origin.y);
     self.menu.frame = CGRectOffset(menuRect, -origin.x, -origin.y);
     self.card.frame = CGRectOffset(cardRect, -origin.x, -origin.y);
