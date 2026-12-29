@@ -82,27 +82,28 @@ extern void FBSystemShellInitialize(id block);
                                              selector:@selector(overlaySceneReady)
                                                  name:@"LBOverlaySceneReadyNotification"
                                                object:nil];
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(suspendMainApp)
-                                                 name:@"LBRequestSuspendNotification"
-                                               object:nil];
-
-    FBSystemShellInitialize(^(id a){
-        weakSelf.floatingSceneBinder = [weakSelf createFloatingSceneWithIdentifier:LBFloatingSceneIdentifier];
-    });
+    // 启动时绝不创建系统级浮窗 scene：它会把浮窗 scene 抢成 foreground，
+    // 导致设置页 UITextField 唤不出原生键盘、底部 Home Indicator 手势失效。
+    // 只有用户点「显示悬浮球并切到后台」时才安装浮窗场景。
     return YES;
 }
 
+- (void)installFloatingScene {
+    if (self.floatingSceneBinder) return;
+    __weak typeof(self) weakSelf = self;
+    FBSystemShellInitialize(^(id a){
+        if (weakSelf.floatingSceneBinder) return;
+        weakSelf.floatingSceneBinder = [weakSelf createFloatingSceneWithIdentifier:LBFloatingSceneIdentifier];
+    });
+}
+
 - (void)overlaySceneReady {
-    // 已保存过服务器地址时，打开 App 即自动显示悬浮球并退到后台。
-    NSString *saved = [[NSUserDefaults standardUserDefaults] stringForKey:@"LBServerBaseURL"];
-    if (saved.length && ![saved isEqualToString:@"http://192.168.1.100:8000"]) {
-        [self.ballController revealBall];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{
-            [self suspendMainApp];
-        });
-    }
+    // 浮窗 scene 连接完成后才显示球并把主 app 挂起到后台。
+    [self.ballController revealBall];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        [self suspendMainApp];
+    });
 }
 
 - (void)suspendMainApp {
@@ -110,6 +111,16 @@ extern void FBSystemShellInitialize(id block);
     SEL sel = NSSelectorFromString(@"suspend");
     if ([app respondsToSelector:sel]) {
         ((void (*)(id, SEL))objc_msgSend)(app, sel);
+    }
+    // 某些 iOS 版本首次调用未立即生效，短暂延迟后补一次。
+    if (app.applicationState != UIApplicationStateBackground) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            if (app.applicationState != UIApplicationStateBackground
+                && [app respondsToSelector:sel]) {
+                ((void (*)(id, SEL))objc_msgSend)(app, sel);
+            }
+        });
     }
 }
 

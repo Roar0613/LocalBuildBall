@@ -43,8 +43,15 @@
     self.serverField.borderStyle = UITextBorderStyleRoundedRect;
     self.serverField.keyboardType = UIKeyboardTypeURL;
     self.serverField.autocorrectionType = UITextAutocorrectionTypeNo;
-    self.serverField.placeholder = @"http://192.168.1.100:8000";
+    self.serverField.returnKeyType = UIReturnKeyDone;
+    self.serverField.delegate = self;
+    self.serverField.placeholder = @"https://你的服务器域名";
     [self.view addSubview:self.serverField];
+
+    UITapGestureRecognizer *dismiss = [[UITapGestureRecognizer alloc] initWithTarget:self
+                                                                             action:@selector(dismissKeyboard)];
+    dismiss.cancelsTouchesInView = NO;
+    [self.view addGestureRecognizer:dismiss];
 
     UIButton *save = [UIButton buttonWithType:UIButtonTypeSystem];
     save.frame = CGRectMake(x, 300, w, 44);
@@ -78,19 +85,26 @@
     self.statusLabel.text = [NSString stringWithFormat:@"已保存：%@", [ServerClient baseURL]];
 }
 
-- (void)revealTapped {
+- (void)dismissKeyboard {
     [self.serverField resignFirstResponder];
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField *)textField {
+    [self dismissKeyboard];
+    [self saveTapped];
+    return YES;
+}
+
+- (void)revealTapped {
+    [self dismissKeyboard];
     NSString *address = [self.serverField.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (address.length) [ServerClient setBaseURL:address];
 
     AppDelegate *app = (AppDelegate *)[UIApplication sharedApplication].delegate;
-    [app.ballController revealBall];
-    self.statusLabel.text = @"悬浮球已显示，正在自动切到后台…";
-    // 等浮窗渲染一帧后再把主场景挂起，避免切换动画把球盖掉。
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-        [[NSNotificationCenter defaultCenter] postNotificationName:@"LBRequestSuspendNotification" object:nil];
-    });
+    self.statusLabel.text = @"正在创建悬浮球并自动切到后台…";
+    // 此刻才安装系统级浮窗 scene；SceneDelegate 连接完成后会发出
+    // LBOverlaySceneReadyNotification，由 AppDelegate 显示球并挂起主 app。
+    [app installFloatingScene];
 }
 
 @end
