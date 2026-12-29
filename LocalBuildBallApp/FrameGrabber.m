@@ -123,6 +123,8 @@ extern char **environ;
 
 // persona spawn 需要的三个私有接口（参照 opa334/TrollStore Shared/TSUtil.m spawnRoot），
 // 在 lbSpawnRootBinary 内 dlsym 解析。
+typedef int (*LBPersonaFlagFn)(const posix_spawnattr_t *, uid_t, uint32_t);
+typedef int (*LBPersonaUidFn)(const posix_spawnattr_t *, uid_t);
 
 /// 用 persona 方式以 uid 0 spawn binPath（argMode 非空时插在 argv[1]）。
 /// 返回原始 wait status（spawn 失败返回负的 errno）。
