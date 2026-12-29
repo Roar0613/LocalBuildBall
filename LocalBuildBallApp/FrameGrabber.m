@@ -4,6 +4,8 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 #import <dlfcn.h>
+#import <spawn.h>
+#import <sys/wait.h>
 
 typedef struct __IOSurface *IOSurfaceRef;
 typedef UIImage * NS_RETURNS_RETAINED (*LBUICreateScreenUIImageFn)(void);
@@ -17,6 +19,10 @@ typedef int32_t (*LBIOGetLayerDefaultSurfaceFn)(void *fb, int layer, IOSurfaceRe
 static const CGFloat kLBMaxFrameSide = 2048.0;
 
 static NSMutableArray<NSString *> *lbAttempts = nil;
+
+extern char **environ;
+
+#define LB_POSIX_SPAWN_PERSONA_FLAGS_OVERRIDE 1
 
 @implementation FrameGrabber
 
@@ -64,47 +70,118 @@ static NSMutableArray<NSString *> *lbAttempts = nil;
 + (void)grabFrameWithCompletion:(void (^)(NSData * _Nullable, NSString * _Nullable, NSError * _Nullable))completion {
     // 整个抓帧过程全部在本进程内静默完成：
     // 不注入系统截屏键、不写相册、不删相册、不弹任何系统/应用提示。
-    dispatch_async(dispatch_get_main_queue(), ^{
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         [self lbResetAttempts];
         NSData *jpeg = nil;
         NSString *method = nil;
 
-        // 1) UIKit 私有 _UICreateScreenUIImage()：iOS 17 实测能返回有效整屏图（icli issue #15），
-        //    但必须重绘编码（见 encodeScreenCGImage），排第一优先。
-        jpeg = [self tryUICreateScreenUIImage];
-        if (jpeg) method = @"ui-screen-image";
+        // 0) root 助手：唯一能看到前台其他 App 画面的通道。
+        //    App 进程内的 UIKit 截屏只会拿到本进程的透明悬浮窗（真机诊断：黑帧被拒），
+        //    root 进程才能拿到完整合成画面（icli / TrollVNC / DiCoy 均在 root 上下文截屏）。
+        jpeg = [self tryRootHelper];
+        if (jpeg) method = @"root-helper";
 
-        // 2) QuartzCore 渲染服务器直接截取显示器画面（跨 App，最接近所见即所得）
+        // 1-4) 进程内兜底通道（需要主线程，root 助手失败时才尝试）
         if (!jpeg) {
-            jpeg = [self tryRenderServerCapture];
-            if (jpeg) method = @"render-server";
+            __block NSData *inProcessJpeg = nil;
+            __block NSString *inProcessMethod = nil;
+            dispatch_sync(dispatch_get_main_queue(), ^{
+                inProcessJpeg = [self tryUICreateScreenUIImage];
+                if (inProcessJpeg) { inProcessMethod = @"ui-screen"; return; }
+                inProcessJpeg = [self tryRenderServerCapture];
+                if (inProcessJpeg) { inProcessMethod = @"render-server"; return; }
+                inProcessJpeg = [self tryScreenIOSurface];
+                if (inProcessJpeg) { inProcessMethod = @"screen-iosurface"; return; }
+                inProcessJpeg = [self tryMobileFramebuffer];
+                if (inProcessJpeg) inProcessMethod = @"mobile-framebuffer";
+            });
+            jpeg = inProcessJpeg;
+            method = inProcessMethod;
         }
 
-        // 3) +[UIWindow createScreenIOSurface] + UICreateCGImageFromIOSurface
-        if (!jpeg) {
-            jpeg = [self tryScreenIOSurface];
-            if (jpeg) method = @"screen-iosurface";
-        }
-
-        // 4) IOMobileFramebuffer 帧缓冲默认表面
-        if (!jpeg) {
-            jpeg = [self tryMobileFramebuffer];
-            if (jpeg) method = @"mobile-framebuffer";
-        }
-
-        if (jpeg.length > 0) {
-            NSLog(@"[LocalBuildBall] 静默抓帧成功：%@ (%lu bytes)", method, (unsigned long)jpeg.length);
-            [self lbPersistReport:YES method:method bytes:jpeg.length detail:nil];
-            if (completion) completion(jpeg, method, nil);
-            return;
-        }
-        NSString *detail = [self lbAttemptsText];
-        NSLog(@"[LocalBuildBall] 静默抓帧失败：%@", detail);
-        [self lbPersistReport:NO method:nil bytes:0 detail:detail];
-        NSError *err = [NSError errorWithDomain:@"LocalBuildBall.FrameGrabber" code:1
-                                       userInfo:@{NSLocalizedDescriptionKey: detail}];
-        if (completion) completion(nil, nil, err);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (jpeg.length > 0) {
+                NSLog(@"[LocalBuildBall] 静默抓帧成功：%@ (%lu bytes)", method, (unsigned long)jpeg.length);
+                [self lbPersistReport:YES method:method bytes:jpeg.length detail:nil];
+                if (completion) completion(jpeg, method, nil);
+                return;
+            }
+            NSString *detail = [self lbAttemptsText];
+            NSLog(@"[LocalBuildBall] 静默抓帧失败：%@", detail);
+            [self lbPersistReport:NO method:nil bytes:0 detail:detail];
+            NSError *err = [NSError errorWithDomain:@"LocalBuildBall.FrameGrabber" code:1
+                                           userInfo:@{NSLocalizedDescriptionKey: detail}];
+            if (completion) completion(nil, nil, err);
+        });
     });
+}
+
+#pragma mark - Path 0: root helper (uid 0, sees the real composited screen)
+
++ (nullable NSData *)tryRootHelper {
+    NSString *helperPath = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"capture-helper"];
+    if (![[NSFileManager defaultManager] isExecutableFileAtPath:helperPath]) {
+        [self lbNote:@"root-helper" result:@"bundle 中没有 capture-helper"];
+        return nil;
+    }
+
+    // TrollStore persona 方式以 root 拉起（参照 opa334/TrollStore Shared/TSUtil.m spawnRoot）
+    typedef int (*LBPersonaFlagFn)(const posix_spawnattr_t *, uid_t, uint32_t);
+    typedef int (*LBPersonaUidFn)(const posix_spawnattr_t *, uid_t);
+    static LBPersonaFlagFn setPersona = NULL;
+    static LBPersonaUidFn setPersonaUid = NULL;
+    static LBPersonaUidFn setPersonaGid = NULL;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        setPersona = (LBPersonaFlagFn)dlsym(RTLD_DEFAULT, "posix_spawnattr_set_persona_np");
+        setPersonaUid = (LBPersonaUidFn)dlsym(RTLD_DEFAULT, "posix_spawnattr_set_persona_uid_np");
+        setPersonaGid = (LBPersonaUidFn)dlsym(RTLD_DEFAULT, "posix_spawnattr_set_persona_gid_np");
+    });
+    if (!setPersona || !setPersonaUid || !setPersonaGid) {
+        [self lbNote:@"root-helper" result:@"persona 接口未找到"];
+        return nil;
+    }
+
+    NSString *dir = NSTemporaryDirectory();
+    NSString *jpegPath = [dir stringByAppendingPathComponent:@"lb_capture.jpg"];
+    NSString *logPath = [dir stringByAppendingPathComponent:@"lb_capture.log"];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    [fm removeItemAtPath:jpegPath error:nil];
+    [fm removeItemAtPath:logPath error:nil];
+
+    posix_spawnattr_t attr;
+    posix_spawnattr_init(&attr);
+    setPersona(&attr, 99, LB_POSIX_SPAWN_PERSONA_FLAGS_OVERRIDE);
+    setPersonaUid(&attr, 0);
+    setPersonaGid(&attr, 0);
+
+    char *argv[] = {
+        (char *)[helperPath UTF8String],
+        (char *)[jpegPath UTF8String],
+        (char *)[logPath UTF8String],
+        NULL
+    };
+    pid_t pid = -1;
+    int spawnError = posix_spawn(&pid, [helperPath UTF8String], NULL, &attr, argv, environ);
+    posix_spawnattr_destroy(&attr);
+    if (spawnError != 0) {
+        [self lbNote:@"root-helper" result:[NSString stringWithFormat:@"spawn 失败 errno=%d", spawnError]];
+        return nil;
+    }
+    int status = -1;
+    waitpid(pid, &status, 0);
+
+    NSData *jpeg = [NSData dataWithContentsOfFile:jpegPath];
+    NSString *log = [NSString stringWithContentsOfFile:logPath encoding:NSUTF8StringEncoding error:nil] ?: @"";
+    [fm removeItemAtPath:jpegPath error:nil];
+    [fm removeItemAtPath:logPath error:nil];
+
+    if (jpeg.length > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+        return jpeg;
+    }
+    NSString *reason = log.length ? [log stringByReplacingOccurrencesOfString:@"\n" withString:@" | "] : @"无日志";
+    [self lbNote:@"root-helper" result:[NSString stringWithFormat:@"exit=%d %@", status, reason]];
+    return nil;
 }
 
 #pragma mark - Path 1: _UICreateScreenUIImage (UIKit private C function)
@@ -277,7 +354,8 @@ static NSMutableArray<NSString *> *lbAttempts = nil;
     return fn;
 }
 
-/// 拒绝空白帧/纯色帧：真实游戏画面在 24x24 灰度下亮度方差远大于阈值。
+/// 只拒绝真正的死帧（纯黑/纯白/完全均匀）。
+/// 游戏加载页等偏暗画面不能误拒（上一版 sd>=4 造成真机"空白帧被拒"误报）。
 + (BOOL)isMeaningfulCGImage:(CGImageRef)cgImage {
     if (!cgImage) return NO;
     size_t width = CGImageGetWidth(cgImage);
@@ -305,7 +383,7 @@ static NSMutableArray<NSString *> *lbAttempts = nil;
         var += d * d;
     }
     double sd = sqrt(var / count);
-    return sd >= 4.0 && mean > 1.0 && mean < 254.0;
+    return sd >= 1.2 && mean > 1.0 && mean < 254.0;
 }
 
 /// 关键修复：显示缓冲区原始 CGImage 直接 UIImageJPEGRepresentation 在 iOS 17 上返回 nil
@@ -314,7 +392,7 @@ static NSMutableArray<NSString *> *lbAttempts = nil;
 + (nullable NSData *)encodeScreenCGImage:(CGImageRef)cgImage method:(NSString *)method {
     if (!cgImage) return nil;
     if (![self isMeaningfulCGImage:cgImage]) {
-        [self lbNote:method result:@"空白帧被拒"];
+        [self lbNote:method result:@"死帧被拒"];
         return nil;
     }
     size_t w = CGImageGetWidth(cgImage);

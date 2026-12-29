@@ -34,6 +34,23 @@ xcodebuild \
   EXPANDED_CODE_SIGN_IDENTITY="" \
   build
 
+echo "==> Building capture-helper (root screen capture)"
+HELPER_SRC="$ROOT/CaptureHelper/capture-helper.m"
+HELPER_BIN="$BUILD_DIR/Products/capture-helper"
+mkdir -p "$BUILD_DIR/Products"
+xcrun clang \
+  -arch arm64 \
+  -miphoneos-version-min=14.0 \
+  -fobjc-arc \
+  -framework Foundation \
+  -framework UIKit \
+  -framework CoreGraphics \
+  -framework ImageIO \
+  "$HELPER_SRC" \
+  -o "$HELPER_BIN"
+ldid -S"$ENTITLEMENTS" "$HELPER_BIN"
+cp "$HELPER_BIN" "$PRODUCT_APP/capture-helper"
+
 echo "==> Pseudo-signing with ldid + entitlements"
 ldid -S"$ENTITLEMENTS" "$PRODUCT_APP"
 
