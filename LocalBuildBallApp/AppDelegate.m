@@ -170,9 +170,9 @@ extern void FBSystemShellInitialize(id block);
 
 - (void)handleQuitRequested:(NSNotification *)note {
     [self stopRoomHeartbeat];
-    // 通知服务器立即销毁房间（配对状态 + 对局数据），最多等 0.6 秒后退出进程
+    // 通知服务器立即销毁房间（配对状态 + 对局数据），最多等 1 秒后退出进程
     [ServerClient closeRoomWithCompletion:nil];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         exit(0);
     });
 }

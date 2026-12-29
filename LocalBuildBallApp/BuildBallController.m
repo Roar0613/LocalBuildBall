@@ -540,9 +540,9 @@ static NSTimeInterval const kLongPressHideSeconds = 1.0;
 }
 
 - (void)quitTapped {
-    // 交给 AppDelegate 通知服务器销毁房间后再退出；兜底 1 秒后强制结束
+    // 交给 AppDelegate 通知服务器销毁房间后再退出；兜底 1.5 秒后强制结束
     [[NSNotificationCenter defaultCenter] postNotificationName:@"LBQuitRequestedNotification" object:nil];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         exit(0);
     });
 }
