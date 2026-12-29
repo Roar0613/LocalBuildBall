@@ -38,7 +38,7 @@ echo "==> Building capture-helper (root screen capture)"
 HELPER_SRC="$ROOT/CaptureHelper/capture-helper.m"
 HELPER_BIN="$BUILD_DIR/Products/capture-helper"
 mkdir -p "$BUILD_DIR/Products"
-xcrun clang \
+xcrun -sdk iphoneos clang \
   -arch arm64 \
   -miphoneos-version-min=14.0 \
   -fobjc-arc \
