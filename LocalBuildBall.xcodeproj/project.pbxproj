@@ -20,13 +20,13 @@
 		C2F48BDE2F2907080079C0D8 /* RunningBoardServices.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = C2F48BD62F2907070079C0D8 /* RunningBoardServices.tbd */; };
 		C2F48BDF2F2907080079C0D8 /* Window.m in Sources */ = {isa = PBXBuildFile; fileRef = C2F48BD82F2907070079C0D8 /* Window.m */; };
 		C2F48BE02F2907080079C0D8 /* entitlements.plist in Resources */ = {isa = PBXBuildFile; fileRef = C2F48BD92F2907070079C0D8 /* entitlements.plist */; };
-		AA100000052F30000079C0D8 /* OverlayTouchWindow.m in Sources */ = {isa = PBXBuildFile; fileRef = AA100000052F30000079C0D8 /* OverlayTouchWindow.m */; };
-		AA100000062F30000079C0D8 /* BuildBallController.m in Sources */ = {isa = PBXBuildFile; fileRef = AA100000062F30000079C0D8 /* BuildBallController.m */; };
-		AA100000072F30000079C0D8 /* FrameGrabber.m in Sources */ = {isa = PBXBuildFile; fileRef = AA100000072F30000079C0D8 /* FrameGrabber.m */; };
-		AA100000082F30000079C0D8 /* TripleTapMonitor.m in Sources */ = {isa = PBXBuildFile; fileRef = AA100000082F30000079C0D8 /* TripleTapMonitor.m */; };
-		AA100000092F30000079C0D8 /* ServerClient.m in Sources */ = {isa = PBXBuildFile; fileRef = AA100000092F30000079C0D8 /* ServerClient.m */; };
-		AA3000012F30000079C0D8 /* Photos.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AA3000012F30000079C0D8 /* Photos.framework */; };
-		AA3000022F30000079C0D8 /* IOKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AA3000022F30000079C0D8 /* IOKit.framework */; };
+		AA400000012F30000079C0D8 /* OverlayTouchWindow.m in Sources */ = {isa = PBXBuildFile; fileRef = AA100000052F30000079C0D8 /* OverlayTouchWindow.m */; };
+		AA400000022F30000079C0D8 /* BuildBallController.m in Sources */ = {isa = PBXBuildFile; fileRef = AA100000062F30000079C0D8 /* BuildBallController.m */; };
+		AA400000032F30000079C0D8 /* FrameGrabber.m in Sources */ = {isa = PBXBuildFile; fileRef = AA100000072F30000079C0D8 /* FrameGrabber.m */; };
+		AA400000042F30000079C0D8 /* TripleTapMonitor.m in Sources */ = {isa = PBXBuildFile; fileRef = AA100000082F30000079C0D8 /* TripleTapMonitor.m */; };
+		AA400000052F30000079C0D8 /* ServerClient.m in Sources */ = {isa = PBXBuildFile; fileRef = AA100000092F30000079C0D8 /* ServerClient.m */; };
+		AA400000062F30000079C0D8 /* Photos.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AA500000012F30000079C0D8 /* Photos.framework */; };
+		AA400000072F30000079C0D8 /* IOKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AA500000022F30000079C0D8 /* IOKit.framework */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -63,8 +63,8 @@
 		AA100000092F30000079C0D8 /* ServerClient.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ServerClient.m; sourceTree = "<group>"; };
 		AA200000092F30000079C0D8 /* ServerClient.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ServerClient.h; sourceTree = "<group>"; };
 		AA200000102F30000079C0D8 /* IOHIDPrivate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = IOHIDPrivate.h; sourceTree = "<group>"; };
-		AA3000012F30000079C0D8 /* Photos.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Photos.framework; path = System/Library/Frameworks/Photos.framework; sourceTree = SDKROOT; };
-		AA3000022F30000079C0D8 /* IOKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = IOKit.framework; path = System/Library/Frameworks/IOKit.framework; sourceTree = SDKROOT; };
+		AA500000012F30000079C0D8 /* Photos.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Photos.framework; path = System/Library/Frameworks/Photos.framework; sourceTree = SDKROOT; };
+		AA500000022F30000079C0D8 /* IOKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = IOKit.framework; path = System/Library/Frameworks/IOKit.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -79,8 +79,8 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-				AA3000012F30000079C0D8 /* Photos.framework in Frameworks */,
-				AA3000022F30000079C0D8 /* IOKit.framework in Frameworks */,
+				AA400000062F30000079C0D8 /* Photos.framework in Frameworks */,
+				AA400000072F30000079C0D8 /* IOKit.framework in Frameworks */,
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -215,11 +215,11 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-				AA100000052F30000079C0D8 /* OverlayTouchWindow.m in Sources */,
-				AA100000062F30000079C0D8 /* BuildBallController.m in Sources */,
-				AA100000072F30000079C0D8 /* FrameGrabber.m in Sources */,
-				AA100000082F30000079C0D8 /* TripleTapMonitor.m in Sources */,
-				AA100000092F30000079C0D8 /* ServerClient.m in Sources */,
+				AA400000012F30000079C0D8 /* OverlayTouchWindow.m in Sources */,
+				AA400000022F30000079C0D8 /* BuildBallController.m in Sources */,
+				AA400000032F30000079C0D8 /* FrameGrabber.m in Sources */,
+				AA400000042F30000079C0D8 /* TripleTapMonitor.m in Sources */,
+				AA400000052F30000079C0D8 /* ServerClient.m in Sources */,
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXVariantGroup section */
