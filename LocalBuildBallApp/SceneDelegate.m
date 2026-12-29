@@ -34,9 +34,9 @@
     } else if (isFloatingScene) {
         OverlayTouchWindow *overlay = [[OverlayTouchWindow alloc] initWithWindowScene:windowScene];
         overlay.backgroundColor = [UIColor clearColor];
-        // 底部留出 Home Indicator 安全区，避免浮窗窗口吃掉上滑切后台手势。
-        CGRect sceneBounds = windowScene.coordinateSpace.bounds;
-        overlay.frame = CGRectMake(0, 0, sceneBounds.size.width, MAX(1.0, sceneBounds.size.height - 28.0));
+        // 浮窗 scene 的 settings.frame 已预留底部 28pt 给 Home Indicator，
+        // 这里直接铺满 scene 即可，避免重复缩减导致底部出现无谓空白。
+        overlay.frame = windowScene.coordinateSpace.bounds;
         UIViewController *rootVC = [[UIViewController alloc] init];
         rootVC.view.backgroundColor = [UIColor clearColor];
         overlay.rootViewController = rootVC;
