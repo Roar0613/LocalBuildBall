@@ -2,8 +2,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// Owns the global floating ball, its action menu (Capture / Quit), the result card,
-/// and the hide / triple-tap-to-restore lifecycle.
+/// Owns the global floating ball, its action menu (抓取当前帧 / 退出) and the
+/// website pairing confirm panel. Captures are silent: no result card or popups.
 @interface BuildBallController : NSObject
 
 @property (nonatomic, strong, readonly) UIView *containerView;
@@ -14,7 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)hideBall;
 - (void)revealBall;
 - (BOOL)isHidden;
-/// 屏幕旋转后按新尺寸重新摆放（悬浮窗为“小窗模式”，需要跟着重算位置）
+/// 屏幕旋转 / 宿主视图 bounds 变化后按新尺寸重新摆放并夹紧球的位置
 - (void)handleOrientationChange;
 
 /// 在悬浮窗内弹出「网站请求进入房间」确认面板，用户点允许/拒绝后回调。

@@ -78,6 +78,7 @@
 		<string>com.apple.abm.helper.mobile</string>
 		<string>com.apple.siri.activation.service</string>
 		<string>com.apple.springboard.SBRendererService</string>
+		<string>com.apple.CoreAnimation.render-server</string>
 		<string>com.apple.appstored.xpc</string>
 		<string>com.apple.appstored.xpc.request</string>
 		<string>com.apple.PointerUI.pointeruid.service-launching</string>

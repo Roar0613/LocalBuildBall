@@ -4,9 +4,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface FrameGrabber : NSObject
 
-/// Captures the current onscreen frame (including the foreground game).
-/// Tries silent private APIs first, then falls back to injecting the system
-/// screenshot key chord and reading the newest screenshot asset.
+/// Silently captures the current onscreen frame (including the foreground game)
+/// entirely in-process: no system screenshot chord, no Photos library, no files,
+/// no permission prompts. Tries private screen-surface APIs in order and returns
+/// the first frame that passes the blank-frame check.
 /// Always delivers a JPEG NSData on the main queue.
 + (void)grabFrameWithCompletion:(void (^)(NSData * _Nullable jpeg,
                                           NSString * _Nullable method,

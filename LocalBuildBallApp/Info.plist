@@ -44,8 +44,6 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>用于读取系统截屏并上传至你指定的分析服务器，截图读取后会立即从相册删除</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<!-- 必须为 true：FrontBoard 注入的悬浮 FBScene 需要作为独立 UIScene 会话连接进来，

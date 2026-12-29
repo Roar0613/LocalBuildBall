@@ -25,7 +25,6 @@
 		AA400000032F30000079C0D8 /* FrameGrabber.m in Sources */ = {isa = PBXBuildFile; fileRef = AA100000072F30000079C0D8 /* FrameGrabber.m */; };
 		AA400000042F30000079C0D8 /* TripleTapMonitor.m in Sources */ = {isa = PBXBuildFile; fileRef = AA100000082F30000079C0D8 /* TripleTapMonitor.m */; };
 		AA400000052F30000079C0D8 /* ServerClient.m in Sources */ = {isa = PBXBuildFile; fileRef = AA100000092F30000079C0D8 /* ServerClient.m */; };
-		AA400000062F30000079C0D8 /* Photos.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AA500000012F30000079C0D8 /* Photos.framework */; };
 		AA400000072F30000079C0D8 /* IOKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AA500000022F30000079C0D8 /* IOKit.framework */; };
 /* End PBXBuildFile section */
 
@@ -63,7 +62,6 @@
 		AA100000092F30000079C0D8 /* ServerClient.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ServerClient.m; sourceTree = "<group>"; };
 		AA200000092F30000079C0D8 /* ServerClient.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ServerClient.h; sourceTree = "<group>"; };
 		AA200000102F30000079C0D8 /* IOHIDPrivate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = IOHIDPrivate.h; sourceTree = "<group>"; };
-		AA500000012F30000079C0D8 /* Photos.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Photos.framework; path = System/Library/Frameworks/Photos.framework; sourceTree = SDKROOT; };
 		AA500000022F30000079C0D8 /* IOKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = IOKit.framework; path = System/Library/Frameworks/IOKit.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
@@ -76,7 +74,6 @@
 				C2F48BDE2F2907080079C0D8 /* RunningBoardServices.tbd in Frameworks */,
 				C2F48BDC2F2907070079C0D8 /* FrontBoard.tbd in Frameworks */,
 				C2F48BDD2F2907070079C0D8 /* FrontBoardServices.tbd in Frameworks */,
-				AA400000062F30000079C0D8 /* Photos.framework in Frameworks */,
 				AA400000072F30000079C0D8 /* IOKit.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

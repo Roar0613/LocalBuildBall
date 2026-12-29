@@ -67,9 +67,10 @@ extern void FBSystemShellInitialize(id block);
     FBSMutableSceneParameters *parameters = [FBSMutableSceneParameters parametersForSpecification:definition.specification];
     UIMutableApplicationSceneSettings *settings = [UIMutableApplicationSceneSettings new];
     settings.displayConfiguration = UIScreen.mainScreen.displayConfiguration;
-    // 浮窗 scene 本身不覆盖底部 28pt，让系统 Home Indicator 上滑手势始终可达 SpringBoard。
+    // 浮窗 scene 铺满整屏（不再扣底部 28pt）：球要能拖到屏幕任意边缘；
+    // 空白区域由 BallContainerView / OverlayTouchWindow 的 hitTest 穿透，不影响 Home 手势。
     CGRect refBounds = [UIScreen.mainScreen _referenceBounds];
-    settings.frame = CGRectMake(0, 0, refBounds.size.width, MAX(1.0, refBounds.size.height - 28.0));
+    settings.frame = CGRectMake(0, 0, refBounds.size.width, refBounds.size.height);
     settings.level = 1;
     settings.foreground = YES;
     settings.interfaceOrientation = UIInterfaceOrientationPortrait;

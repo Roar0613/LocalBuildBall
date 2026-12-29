@@ -54,7 +54,7 @@
         OverlayTouchWindow *overlay = [[OverlayTouchWindow alloc] initWithWindowScene:windowScene];
         overlay.backgroundColor = [UIColor clearColor];
         overlay.windowLevel = 10000;
-        // 浮窗 scene 的 settings.frame 已预留底部 28pt 给 Home Indicator。
+        // 浮窗 scene 与整屏同尺寸（settings.frame = 参考全尺寸，无底部裁减）。
         overlay.frame = windowScene.coordinateSpace.bounds;
         UIViewController *rootVC = [[UIViewController alloc] init];
         rootVC.view.backgroundColor = [UIColor clearColor];
@@ -74,21 +74,41 @@
     __weak SceneDelegate *weakSelf = self;
     [self.orientationObserver setHandler:^(FBSOrientationUpdate *orientationUpdate) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            SceneDelegate *strongSelf = weakSelf;
-            if (!strongSelf.window) return;
-            [strongSelf.window _rotateWindowToOrientation:orientationUpdate.orientation
-                                          updateStatusBar:true
-                                                   duration:orientationUpdate.duration
-                                              skipCallbacks:false];
-            if (!strongSelf.isMainScene) {
-                AppDelegate *app = (AppDelegate *)[UIApplication sharedApplication].delegate;
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)),
-                               dispatch_get_main_queue(), ^{
-                    [app.ballController handleOrientationChange];
-                });
-            }
+            [weakSelf applyFloatingOrientation:orientationUpdate.orientation
+                                      duration:orientationUpdate.duration];
         });
     }];
+    if (!isMain) {
+        // 设备已经是横屏时才点「显示悬浮球」：创建后主动同步一次当前方向，
+        // 避免悬浮窗停留在竖屏朝向、球被夹在竖屏宽度内导致屏幕右侧拖不过去。
+        long long active = [self.orientationObserver activeInterfaceOrientation];
+        if (active >= 1 && active <= 4) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                [weakSelf applyFloatingOrientation:active duration:0.0];
+            });
+        }
+    }
+}
+
+/// 浮窗跟随设备旋转，并在旋转动画结束后多次重新布局（bounds 变化是异步的）
+- (void)applyFloatingOrientation:(long long)orientation duration:(double)duration {
+    if (!self.window) return;
+    if (orientation < 1 || orientation > 4) return;
+    [self.window _rotateWindowToOrientation:orientation
+                            updateStatusBar:true
+                                   duration:duration
+                              skipCallbacks:false];
+    if (!self.isMainScene) {
+        AppDelegate *app = (AppDelegate *)[UIApplication sharedApplication].delegate;
+        NSArray<NSNumber *> *delays = @[@0.08, @0.30, @0.70];
+        for (NSNumber *delay in delays) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay.doubleValue * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                [app.ballController handleOrientationChange];
+            });
+        }
+    }
 }
 
 - (void)sceneDidDisconnect:(UIScene *)scene {}
