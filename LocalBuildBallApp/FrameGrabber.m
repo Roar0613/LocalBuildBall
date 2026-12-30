@@ -31,18 +31,56 @@ extern char **environ;
 
 #define LB_POSIX_SPAWN_PERSONA_FLAGS_OVERRIDE 1
 
-#pragma mark - TrollVNC 式 render-server 抓屏（参照 goughy12/TrollVNC src/ScreenCapturer.mm）
-// 复现 TrollVNC 的真实抓帧链路：自建标准 ARGB IOSurface →
-// CARenderServerRenderDisplay(0, "LCD", surface, 0, 0) 渲入全合成屏 →
-// IOSurfaceLock 锁定后按 BGRA 读出像素 → CGImage。
-// 旧实现用的 CARenderServerCaptureDisplay 是另一个老接口，真机返回死帧。
+#pragma mark - TrollShot 式 render-server 抓屏（参照 hogan-hong/TrollShot ScreenCapturer.mm 非越狱路线）
+// 与 TrollShot ipa（TrollStore）完全一致的静默抓屏链路：
+// 自建两个无色彩空间标签的 'BGRA' IOSurface →
+// CARenderServerRenderDisplay(0, "LCD", src, 0, 0) 渲入全合成屏 →
+// IOSurfaceAcceleratorTransferSurface 把 src 拷到 dst →
+// 直接读 dst 的 IOSurfaceGetBaseAddress 字节（不锁、不过 CIContext）→
+// CGDataProvider + CGImageCreate(kCGImageAlphaNoneSkipFirst) → CGImage。
+// 全程不进相册、不弹删除确认。旧 IOSurfaceLock 直读路径保留为兜底。
 
 typedef IOSurfaceRef (*LBIOSurfaceCreateFn)(CFDictionaryRef);
 typedef kern_return_t (*LBIOSurfaceLockFn)(IOSurfaceRef, uint32_t, uint32_t *);
 typedef kern_return_t (*LBIOSurfaceUnlockFn)(IOSurfaceRef, uint32_t, uint32_t *);
 typedef size_t (*LBIOSurfaceGetSizeFn)(IOSurfaceRef);
+typedef size_t (*LBIOSurfaceAlignPropertyFn)(CFStringRef, size_t);
 typedef void *(*LBIOSurfaceGetBaseAddressFn)(IOSurfaceRef);
 typedef void (*LBCARenderServerRenderDisplayFn)(kern_return_t, CFStringRef, IOSurfaceRef, int, int);
+typedef struct __IOSurfaceAccelerator *LBIOSurfaceAcceleratorRef;
+typedef kern_return_t (*LBIOSurfaceAcceleratorCreateFn)(CFAllocatorRef, CFDictionaryRef, LBIOSurfaceAcceleratorRef *);
+typedef CFRunLoopSourceRef (*LBIOSurfaceAcceleratorGetRunLoopSourceFn)(LBIOSurfaceAcceleratorRef);
+typedef kern_return_t (*LBIOSurfaceAcceleratorTransferSurfaceFn)(LBIOSurfaceAcceleratorRef, IOSurfaceRef, IOSurfaceRef,
+                                                            void *, void *, void *, void *);
+
+/// TrollShot 同款 surface 属性：'BGRA' + IOSurfaceAlignProperty 行对齐，
+/// 绝不带 kIOSurfaceColorSpace（额外的色彩空间标签会引入非预期色彩处理）。
+static IOSurfaceRef lbCreateShotSurface(LBIOSurfaceCreateFn create, LBIOSurfaceAlignPropertyFn align,
+                                        int width, int height) {
+    size_t bytesPerElement = 4;
+    size_t bytesPerRow = (size_t)width * bytesPerElement;
+    if (align) {
+        bytesPerRow = align(CFSTR("IOSurfaceBytesPerRow"), bytesPerRow);
+    } else {
+        bytesPerRow = (bytesPerRow + 63u) & ~63u; // 64B 对齐兜底
+    }
+    CFStringRef keys[] = {
+        CFSTR("IOSurfaceWidth"), CFSTR("IOSurfaceHeight"),
+        CFSTR("IOSurfaceBytesPerElement"), CFSTR("IOSurfaceBytesPerRow"),
+        CFSTR("IOSurfacePixelFormat"), CFSTR("IOSurfaceAllocSize"),
+    };
+    CFTypeRef values[] = {
+        (__bridge CFTypeRef)@(width), (__bridge CFTypeRef)@(height),
+        (__bridge CFTypeRef)@(bytesPerElement), (__bridge CFTypeRef)@(bytesPerRow),
+        (__bridge CFTypeRef)@(0x42475241u), // 'BGRA'（小端内存序 B,G,R,A）
+        (__bridge CFTypeRef)@(bytesPerRow * (size_t)height),
+    };
+    CFDictionaryRef props = CFDictionaryCreate(kCFAllocatorDefault, (const void **)keys, (const void **)values, 6,
+                                               &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    IOSurfaceRef surface = props ? create(props) : NULL;
+    if (props) CFRelease(props);
+    return surface;
+}
 
 /// 在 root / unsandboxed 上下文抓一帧全合成显示。返回 +1 的 CGImage（调用方 release）。
 static CGImageRef lbRenderServerDisplayCGImage(CGSize pixelSize, NSString **outErr) {
@@ -51,7 +89,12 @@ static CGImageRef lbRenderServerDisplayCGImage(CGSize pixelSize, NSString **outE
     static LBIOSurfaceUnlockFn sUnlock = NULL;
     static LBIOSurfaceGetSizeFn sW = NULL, sH = NULL, sBpr = NULL;
     static LBIOSurfaceGetBaseAddressFn sBase = NULL;
+    static LBIOSurfaceAlignPropertyFn sAlign = NULL;
+    static LBIOSurfaceAcceleratorCreateFn sAccelCreate = NULL;
+    static LBIOSurfaceAcceleratorGetRunLoopSourceFn sAccelRLS = NULL;
+    static LBIOSurfaceAcceleratorTransferSurfaceFn sAccelTransfer = NULL;
     static LBCARenderServerRenderDisplayFn sRender = NULL;
+    static LBIOSurfaceAcceleratorRef sAccel = NULL;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         void *io = dlopen("/System/Library/Frameworks/IOSurface.framework/IOSurface", RTLD_LAZY);
@@ -64,9 +107,22 @@ static CGImageRef lbRenderServerDisplayCGImage(CGSize pixelSize, NSString **outE
         sH = (LBIOSurfaceGetSizeFn)dlsym(h, "IOSurfaceGetHeight");
         sBpr = (LBIOSurfaceGetSizeFn)dlsym(h, "IOSurfaceGetBytesPerRow");
         sBase = (LBIOSurfaceGetBaseAddressFn)dlsym(h, "IOSurfaceGetBaseAddress");
+        sAlign = (LBIOSurfaceAlignPropertyFn)dlsym(h, "IOSurfaceAlignProperty");
+        sAccelCreate = (LBIOSurfaceAcceleratorCreateFn)dlsym(h, "IOSurfaceAcceleratorCreate");
+        sAccelRLS = (LBIOSurfaceAcceleratorGetRunLoopSourceFn)dlsym(h, "IOSurfaceAcceleratorGetRunLoopSource");
+        sAccelTransfer = (LBIOSurfaceAcceleratorTransferSurfaceFn)dlsym(h, "IOSurfaceAcceleratorTransferSurface");
         sRender = (LBCARenderServerRenderDisplayFn)dlsym(qc ?: RTLD_DEFAULT, "CARenderServerRenderDisplay");
+        if (sAccelCreate) {
+            kern_return_t ret = sAccelCreate(kCFAllocatorDefault, NULL, &sAccel);
+            if (ret == 0 && sAccel && sAccelRLS) {
+                CFRunLoopSourceRef rls = sAccelRLS(sAccel);
+                if (rls) CFRunLoopAddSource(CFRunLoopGetMain(), rls, kCFRunLoopCommonModes);
+            } else {
+                sAccel = NULL;
+            }
+        }
     });
-    if (!sCreate || !sLock || !sUnlock || !sW || !sH || !sBpr || !sBase || !sRender) {
+    if (!sCreate || !sW || !sH || !sBpr || !sBase || !sRender) {
         if (outErr) *outErr = @"IOSurface/CARenderServer 符号未找到";
         return NULL;
     }
@@ -76,65 +132,74 @@ static CGImageRef lbRenderServerDisplayCGImage(CGSize pixelSize, NSString **outE
         return NULL;
     }
 
-    // 属性照抄 TrollVNC ScreenCapturer.mm：ARGB 像素格式 + 64B 行对齐
-    size_t bytesPerElement = 4;
-    size_t bytesPerRow = (((size_t)width * bytesPerElement) + 63u) & ~63u;
-    CFStringRef keys[] = {
-        CFSTR("IOSurfaceWidth"), CFSTR("IOSurfaceHeight"),
-        CFSTR("IOSurfaceBytesPerElement"), CFSTR("IOSurfaceBytesPerRow"),
-        CFSTR("IOSurfacePixelFormat"), CFSTR("IOSurfaceAllocSize"),
-    };
-    CFTypeRef values[] = {
-        (__bridge CFTypeRef)@(width), (__bridge CFTypeRef)@(height),
-        (__bridge CFTypeRef)@(bytesPerElement), (__bridge CFTypeRef)@(bytesPerRow),
-        (__bridge CFTypeRef)@(0x42475241u), // TrollVNC 同款 'ARGB'/BGRA 布局
-        (__bridge CFTypeRef)@(bytesPerRow * (size_t)height),
-    };
-    CFDictionaryRef props = CFDictionaryCreate(kCFAllocatorDefault, (const void **)keys, (const void **)values, 6,
-                                               &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-    IOSurfaceRef surface = props ? sCreate(props) : NULL;
-    if (props) CFRelease(props);
-    if (!surface) {
-        if (outErr) *outErr = @"IOSurfaceCreate 失败";
+    IOSurfaceRef src = lbCreateShotSurface(sCreate, sAlign, width, height);
+    if (!src) {
+        if (outErr) *outErr = @"IOSurfaceCreate(源) 失败";
+        return NULL;
+    }
+    sRender(0, CFSTR("LCD"), src, 0, 0);
+
+    // 主路径（TrollShot）：accelerator blit 到目标 surface 后直读字节，无需加锁。
+    IOSurfaceRef readSurface = NULL;
+    LBIOSurfaceAcceleratorRef localAccel = NULL;
+    if (sAccelTransfer && sAccel) {
+        IOSurfaceRef dst = lbCreateShotSurface(sCreate, sAlign, width, height);
+        if (dst) {
+            kern_return_t ret = sAccelTransfer(sAccel, src, dst, NULL, NULL, NULL, NULL);
+            if (ret == 0) {
+                readSurface = dst; // dst 由本函数在结尾释放
+            } else {
+                CFRelease(dst);
+            }
+        }
+    }
+    if (!readSurface && sLock && sUnlock) {
+        // 兜底（旧 TrollVNC 路径）：加锁后直读源 surface。
+        kern_return_t locked = sLock(src, 0, NULL);
+        if (locked != 0) {
+            CFRelease(src);
+            if (outErr) *outErr = [NSString stringWithFormat:@"IOSurfaceLock 失败 %d", (int)locked];
+            return NULL;
+        }
+        readSurface = src;
+        localAccel = (LBIOSurfaceAcceleratorRef)0x1; // 标记：结束时要 unlock + release src
+    }
+    if (!readSurface) {
+        CFRelease(src);
+        if (outErr) *outErr = @"IOSurfaceAccelerator 不可用";
         return NULL;
     }
 
-    sRender(0, CFSTR("LCD"), surface, 0, 0);
-    kern_return_t locked = sLock(surface, 0, NULL);
-    if (locked != 0) {
-        CFRelease(surface);
-        if (outErr) *outErr = [NSString stringWithFormat:@"IOSurfaceLock 失败 %d", (int)locked];
-        return NULL;
-    }
-
-    size_t sw = sW(surface), sh = sH(surface), row = sBpr(surface);
-    void *base = sBase(surface);
-    if (sw < 320 || sh < 320 || row < sw * bytesPerElement || !base) {
-        sUnlock(surface, 0, NULL);
-        CFRelease(surface);
+    size_t sw = sW(readSurface), sh = sH(readSurface), row = sBpr(readSurface);
+    void *base = sBase(readSurface);
+    if (sw < 320 || sh < 320 || row < (size_t)width * 4 || !base) {
+        if (localAccel) { sUnlock(src, 0, NULL); }
+        if (readSurface != src) CFRelease(readSurface);
+        CFRelease(src);
         if (outErr) *outErr = @"surface 尺寸/基地址异常";
         return NULL;
     }
 
-    uint8_t *buffer = (uint8_t *)malloc(row * sh);
-    if (!buffer) {
-        sUnlock(surface, 0, NULL);
-        CFRelease(surface);
-        if (outErr) *outErr = @"像素缓冲分配失败";
+    NSData *pixelData = [NSData dataWithBytes:base length:row * sh];
+    if (localAccel) { sUnlock(src, 0, NULL); }
+    if (readSurface != src) CFRelease(readSurface);
+    CFRelease(src);
+    if (pixelData.length < row * sh) {
+        if (outErr) *outErr = @"surface 字节读取不完整";
         return NULL;
     }
-    for (size_t y = 0; y < sh; y++) memcpy(buffer + y * row, (uint8_t *)base + y * row, (size_t)width * 4);
-    sUnlock(surface, 0, NULL);
-    CFRelease(surface);
 
+    // TrollShot 关键点：BGRA 内存序 + alpha 字节值不可靠（恒 223），必须声明
+    // kCGImageAlphaNoneSkipFirst 忽略 alpha，让 RGB 字节原样直通——
+    // 若声明 PremultipliedFirst，编码环节会按 alpha 做白底合成，整幅画面均匀加白。
+    CGDataProviderRef provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)pixelData);
     CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-    // surface 内存字节序为 B,G,R,A → CG 里 alpha-first + little-endian
-    CGContextRef ctx = CGBitmapContextCreate(buffer, sw, sh, 8, row, cs,
-                                             kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+    CGImageRef cgImage = provider ? CGImageCreate(sw, sh, 8, 32, row, cs,
+                                                  kCGBitmapByteOrder32Little | kCGImageAlphaNoneSkipFirst,
+                                                  provider, NULL, false, kCGRenderingIntentDefault)
+                                  : NULL;
     CGColorSpaceRelease(cs);
-    CGImageRef cgImage = ctx ? CGBitmapContextCreateImage(ctx) : NULL;
-    if (ctx) CGContextRelease(ctx);
-    free(buffer);
+    CGDataProviderRelease(provider);
     if (!cgImage && outErr) *outErr = @"CGImage 生成失败";
     return cgImage;
 }
@@ -230,17 +295,18 @@ static CGSize lbMainScreenPixelSize(void) {
             if (sbJpeg) { jpeg = sbJpeg; method = @"sb-provider"; }
         }
 
-        // 3) 进程内诊断通道（需要主线程；真机上通常只能拿到本进程画面）
+        // 3) 进程内静默通道（需要主线程）。优先 TrollShot 同款 render-server：
+        //    静默、不进相册、不弹删除确认；UIKit 截屏通常只拿到本进程透明悬浮窗，放最后。
         if (!jpeg) {
             __block NSData *inProcessJpeg = nil;
             __block NSString *inProcessMethod = nil;
             dispatch_sync(dispatch_get_main_queue(), ^{
-                inProcessJpeg = [self tryUICreateScreenUIImage];
-                if (inProcessJpeg) { inProcessMethod = @"ui-screen"; return; }
                 inProcessJpeg = [self tryRenderServerCapture];
                 if (inProcessJpeg) { inProcessMethod = @"render-server"; return; }
                 inProcessJpeg = [self tryScreenIOSurface];
                 if (inProcessJpeg) { inProcessMethod = @"screen-iosurface"; return; }
+                inProcessJpeg = [self tryUICreateScreenUIImage];
+                if (inProcessJpeg) { inProcessMethod = @"ui-screen"; return; }
                 inProcessJpeg = [self tryMobileFramebuffer];
                 if (inProcessJpeg) inProcessMethod = @"mobile-framebuffer";
             });
@@ -529,7 +595,7 @@ typedef int (*LBPersonaUidFn)(const posix_spawnattr_t *, uid_t);
                                                                              CGImagePropertyOrientation orientation,
                                                                              NSDictionary * _Nullable info) {
         UIImage *image = [UIImage imageWithData:imageData];
-        NSData *jpeg = image.CGImage ? [self encodeScreenCGImage:image.CGImage method:@"sys-shot"] : nil;
+        NSData *jpeg = image.CGImage ? [self encodeScreenUIImage:image method:@"sys-shot"] : nil;
         // 立即从相册删除这张临时截图（performChanges 会弹一次系统删除确认框）。
         [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
             [PHAssetChangeRequest deleteAssets:@[fresh]];
@@ -756,6 +822,36 @@ typedef int (*LBPersonaUidFn)(const posix_spawnattr_t *, uid_t);
     return sd >= 1.2 && mean > 1.0 && mean < 254.0;
 }
 
+/// UIImage 编码（尊重 imageOrientation / EXIF 方向）：用 drawInRect 重绘，
+/// 相册截图横屏存放等带方向元数据的素材不会再被转丢方向。
++ (nullable NSData *)encodeScreenUIImage:(UIImage *)image method:(NSString *)method {
+    if (!image || !image.CGImage) return nil;
+    if (![self isMeaningfulCGImage:image.CGImage]) {
+        [self lbNote:method result:@"死帧被拒"];
+        return nil;
+    }
+    CGFloat w = image.size.width * image.scale;
+    CGFloat h = image.size.height * image.scale;
+    CGFloat factor = 1.0;
+    CGFloat longEdge = MAX(w, h);
+    if (longEdge > kLBMaxFrameSide) factor = kLBMaxFrameSide / longEdge;
+    CGSize target = CGSizeMake(MAX(1.0, round(w * factor)), MAX(1.0, round(h * factor)));
+    UIGraphicsBeginImageContextWithOptions(target, YES, 1.0);
+    [image drawInRect:CGRectMake(0, 0, target.width, target.height)]; // 自动处理方向与翻转
+    UIImage *shot = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    if (!shot) {
+        [self lbNote:method result:@"重绘失败"];
+        return nil;
+    }
+    NSData *data = UIImageJPEGRepresentation(shot, 0.85);
+    if (data.length == 0) {
+        [self lbNote:method result:@"JPEG 编码为空"];
+        return nil;
+    }
+    return data;
+}
+
 /// 关键修复：显示缓冲区原始 CGImage 直接 UIImageJPEGRepresentation 在 iOS 17 上返回 nil
 /// （icli issue #15 实测：1290x2796 alphaInfo=NoneSkipLast 编码 0 字节）。
 /// 必须先重绘进不透明位图上下文再编码；顺带把最长边压到 2048 控制上传体积。
@@ -780,6 +876,10 @@ typedef int (*LBPersonaUidFn)(const posix_spawnattr_t *, uid_t);
         return nil;
     }
     CGContextSetInterpolationQuality(ctx, kCGInterpolationMedium);
+    // UIGraphics 上下文的 y 轴朝下，CGContextDrawImage 直接绘制会把画面上下颠倒
+    // （真机抓帧整幅倒置的根因）：先翻转变换再绘制。
+    CGContextTranslateCTM(ctx, 0, target.height);
+    CGContextScaleCTM(ctx, 1.0, -1.0);
     CGContextDrawImage(ctx, CGRectMake(0, 0, target.width, target.height), cgImage);
     UIImage *shot = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
