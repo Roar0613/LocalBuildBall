@@ -11,6 +11,8 @@
 #import <unistd.h>
 #import <sys/stat.h>
 #import <string.h>
+#import <stdlib.h>
+#import <mach/mach.h>
 
 typedef struct __IOSurface *IOSurfaceRef;
 typedef UIImage * NS_RETURNS_RETAINED (*LBUICreateScreenUIImageFn)(void);
@@ -28,6 +30,138 @@ static NSMutableArray<NSString *> *lbAttempts = nil;
 extern char **environ;
 
 #define LB_POSIX_SPAWN_PERSONA_FLAGS_OVERRIDE 1
+
+#pragma mark - TrollVNC 式 render-server 抓屏（参照 goughy12/TrollVNC src/ScreenCapturer.mm）
+// 复现 TrollVNC 的真实抓帧链路：自建标准 ARGB IOSurface →
+// CARenderServerRenderDisplay(0, "LCD", surface, 0, 0) 渲入全合成屏 →
+// IOSurfaceLock 锁定后按 BGRA 读出像素 → CGImage。
+// 旧实现用的 CARenderServerCaptureDisplay 是另一个老接口，真机返回死帧。
+
+typedef IOSurfaceRef (*LBIOSurfaceCreateFn)(CFDictionaryRef);
+typedef kern_return_t (*LBIOSurfaceLockFn)(IOSurfaceRef, uint32_t, uint32_t *);
+typedef kern_return_t (*LBIOSurfaceUnlockFn)(IOSurfaceRef, uint32_t, uint32_t *);
+typedef size_t (*LBIOSurfaceGetSizeFn)(IOSurfaceRef);
+typedef void *(*LBIOSurfaceGetBaseAddressFn)(IOSurfaceRef);
+typedef void (*LBCARenderServerRenderDisplayFn)(kern_return_t, CFStringRef, IOSurfaceRef, int, int);
+
+/// 在 root / unsandboxed 上下文抓一帧全合成显示。返回 +1 的 CGImage（调用方 release）。
+static CGImageRef lbRenderServerDisplayCGImage(CGSize pixelSize, NSString **outErr) {
+    static LBIOSurfaceCreateFn sCreate = NULL;
+    static LBIOSurfaceLockFn sLock = NULL;
+    static LBIOSurfaceUnlockFn sUnlock = NULL;
+    static LBIOSurfaceGetSizeFn sW = NULL, sH = NULL, sBpr = NULL;
+    static LBIOSurfaceGetBaseAddressFn sBase = NULL;
+    static LBCARenderServerRenderDisplayFn sRender = NULL;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        void *io = dlopen("/System/Library/Frameworks/IOSurface.framework/IOSurface", RTLD_LAZY);
+        void *qc = dlopen("/System/Library/Frameworks/QuartzCore.framework/QuartzCore", RTLD_LAZY);
+        void *h = io ?: RTLD_DEFAULT;
+        sCreate = (LBIOSurfaceCreateFn)dlsym(h, "IOSurfaceCreate");
+        sLock = (LBIOSurfaceLockFn)dlsym(h, "IOSurfaceLock");
+        sUnlock = (LBIOSurfaceUnlockFn)dlsym(h, "IOSurfaceUnlock");
+        sW = (LBIOSurfaceGetSizeFn)dlsym(h, "IOSurfaceGetWidth");
+        sH = (LBIOSurfaceGetSizeFn)dlsym(h, "IOSurfaceGetHeight");
+        sBpr = (LBIOSurfaceGetSizeFn)dlsym(h, "IOSurfaceGetBytesPerRow");
+        sBase = (LBIOSurfaceGetBaseAddressFn)dlsym(h, "IOSurfaceGetBaseAddress");
+        sRender = (LBCARenderServerRenderDisplayFn)dlsym(qc ?: RTLD_DEFAULT, "CARenderServerRenderDisplay");
+    });
+    if (!sCreate || !sLock || !sUnlock || !sW || !sH || !sBpr || !sBase || !sRender) {
+        if (outErr) *outErr = @"IOSurface/CARenderServer 符号未找到";
+        return NULL;
+    }
+    int width = (int)round(pixelSize.width), height = (int)round(pixelSize.height);
+    if (width < 320 || height < 320) {
+        if (outErr) *outErr = @"屏幕像素尺寸无效";
+        return NULL;
+    }
+
+    // 属性照抄 TrollVNC ScreenCapturer.mm：ARGB 像素格式 + 64B 行对齐
+    size_t bytesPerElement = 4;
+    size_t bytesPerRow = (((size_t)width * bytesPerElement) + 63u) & ~63u;
+    CFStringRef keys[] = {
+        CFSTR("IOSurfaceWidth"), CFSTR("IOSurfaceHeight"),
+        CFSTR("IOSurfaceBytesPerElement"), CFSTR("IOSurfaceBytesPerRow"),
+        CFSTR("IOSurfacePixelFormat"), CFSTR("IOSurfaceAllocSize"),
+    };
+    CFTypeRef values[] = {
+        (__bridge CFTypeRef)@(width), (__bridge CFTypeRef)@(height),
+        (__bridge CFTypeRef)@(bytesPerElement), (__bridge CFTypeRef)@(bytesPerRow),
+        (__bridge CFTypeRef)@(0x42475241u), // TrollVNC 同款 'ARGB'/BGRA 布局
+        (__bridge CFTypeRef)@(bytesPerRow * (size_t)height),
+    };
+    CFDictionaryRef props = CFDictionaryCreate(kCFAllocatorDefault, (const void **)keys, (const void **)values, 6,
+                                               &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    IOSurfaceRef surface = props ? sCreate(props) : NULL;
+    if (props) CFRelease(props);
+    if (!surface) {
+        if (outErr) *outErr = @"IOSurfaceCreate 失败";
+        return NULL;
+    }
+
+    sRender(0, CFSTR("LCD"), surface, 0, 0);
+    kern_return_t locked = sLock(surface, 0, NULL);
+    if (locked != 0) {
+        CFRelease(surface);
+        if (outErr) *outErr = [NSString stringWithFormat:@"IOSurfaceLock 失败 %d", (int)locked];
+        return NULL;
+    }
+
+    size_t sw = sW(surface), sh = sH(surface), row = sBpr(surface);
+    void *base = sBase(surface);
+    if (sw < 320 || sh < 320 || row < sw * bytesPerElement || !base) {
+        sUnlock(surface, 0, NULL);
+        CFRelease(surface);
+        if (outErr) *outErr = @"surface 尺寸/基地址异常";
+        return NULL;
+    }
+
+    uint8_t *buffer = (uint8_t *)malloc(row * sh);
+    if (!buffer) {
+        sUnlock(surface, 0, NULL);
+        CFRelease(surface);
+        if (outErr) *outErr = @"像素缓冲分配失败";
+        return NULL;
+    }
+    for (size_t y = 0; y < sh; y++) memcpy(buffer + y * row, (uint8_t *)base + y * row, (size_t)width * 4);
+    sUnlock(surface, 0, NULL);
+    CFRelease(surface);
+
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    // surface 内存字节序为 B,G,R,A → CG 里 alpha-first + little-endian
+    CGContextRef ctx = CGBitmapContextCreate(buffer, sw, sh, 8, row, cs,
+                                             kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+    CGColorSpaceRelease(cs);
+    CGImageRef cgImage = ctx ? CGBitmapContextCreateImage(ctx) : NULL;
+    if (ctx) CGContextRelease(ctx);
+    free(buffer);
+    if (!cgImage && outErr) *outErr = @"CGImage 生成失败";
+    return cgImage;
+}
+
+/// 主屏物理像素尺寸（优先 _unjailedReferenceBoundsInPixels，TrollVNC 同款）。
+/// 统一返回竖屏方向（合成器按原生方向渲染），识别端会自行做四方向旋转。
+static CGSize lbMainScreenPixelSize(void) {
+    UIScreen *screen = [UIScreen mainScreen];
+    CGSize px = CGSizeZero;
+    SEL refSel = NSSelectorFromString(@"_unjailedReferenceBoundsInPixels");
+    if ([screen respondsToSelector:refSel]) {
+        @try {
+            NSInvocation *inv = [NSInvocation invocationWithMethodSignature:[screen methodSignatureForSelector:refSel]];
+            [inv setTarget:screen];
+            [inv setSelector:refSel];
+            [inv invoke];
+            [inv getReturnValue:&px];
+        } @catch (NSException *exception) {
+            px = CGSizeZero;
+        }
+    }
+    if (px.width < 320 || px.height < 320) {
+        CGFloat scale = screen.scale ?: 1.0;
+        px = CGSizeMake(screen.bounds.size.width * scale, screen.bounds.size.height * scale);
+    }
+    return CGSizeMake(MAX(px.width, px.height), MIN(px.width, px.height));
+}
 
 @implementation FrameGrabber
 
@@ -155,7 +289,9 @@ typedef int (*LBPersonaUidFn)(const posix_spawnattr_t *, uid_t);
 + (int)lbSpawnRootBinary:(NSString *)binPath
                  argMode:(nullable NSString *)argMode
                 jpegPath:(NSString *)jpegPath
-                  logPath:(NSString *)logPath {
+                  logPath:(NSString *)logPath
+              pixelWidth:(CGFloat)pixelWidth
+             pixelHeight:(CGFloat)pixelHeight {
     LBPersonaFlagFn setPersona = (LBPersonaFlagFn)dlsym(RTLD_DEFAULT, "posix_spawnattr_set_persona_np");
     LBPersonaUidFn setPersonaUid = (LBPersonaUidFn)dlsym(RTLD_DEFAULT, "posix_spawnattr_set_persona_uid_np");
     LBPersonaUidFn setPersonaGid = (LBPersonaUidFn)dlsym(RTLD_DEFAULT, "posix_spawnattr_set_persona_gid_np");
@@ -171,10 +307,13 @@ typedef int (*LBPersonaUidFn)(const posix_spawnattr_t *, uid_t);
     if (argMode) [args addObject:argMode];
     [args addObject:jpegPath];
     [args addObject:logPath];
-    char *argv[8] = {0};
+    // helper 进程可能没有可用的 UIScreen，把屏幕物理像素尺寸随参数带过去
+    [args addObject:[NSString stringWithFormat:@"%.0f", pixelWidth]];
+    [args addObject:[NSString stringWithFormat:@"%.0f", pixelHeight]];
+    char *argv[10] = {0};
     int i = 0;
     for (NSString *a in args) {
-        if (i >= 6) break;
+        if (i >= 8) break;
         argv[i++] = (char *)a.UTF8String; // 字符串由 args 数组保活，spawn 同步等待，安全
     }
     argv[i] = NULL;
@@ -207,6 +346,7 @@ typedef int (*LBPersonaUidFn)(const posix_spawnattr_t *, uid_t);
     NSString *jpegPath = [dir stringByAppendingPathComponent:@"lb_capture.jpg"];
     NSString *logPath = [dir stringByAppendingPathComponent:@"lb_capture.log"];
     NSFileManager *fm = [NSFileManager defaultManager];
+    CGSize px = lbMainScreenPixelSize();
 
     // 首选：把 App 自己的主程序以 root 再拉起一次。
     // 独立的 capture-helper 二进制会被 AMFI SIGKILL（真机诊断 exit=9 且无日志，
@@ -215,7 +355,8 @@ typedef int (*LBPersonaUidFn)(const posix_spawnattr_t *, uid_t);
     if (selfPath.length > 0) {
         [fm removeItemAtPath:jpegPath error:nil];
         [fm removeItemAtPath:logPath error:nil];
-        int status = [self lbSpawnRootBinary:selfPath argMode:@"--lb-root-helper" jpegPath:jpegPath logPath:logPath];
+        int status = [self lbSpawnRootBinary:selfPath argMode:@"--lb-root-helper" jpegPath:jpegPath logPath:logPath
+                                  pixelWidth:px.width pixelHeight:px.height];
         NSData *jpeg = [NSData dataWithContentsOfFile:jpegPath];
         NSString *log = [NSString stringWithContentsOfFile:logPath encoding:NSUTF8StringEncoding error:nil] ?: @"";
         [fm removeItemAtPath:jpegPath error:nil];
@@ -235,7 +376,8 @@ typedef int (*LBPersonaUidFn)(const posix_spawnattr_t *, uid_t);
     if ([fm isExecutableFileAtPath:helperPath]) {
         [fm removeItemAtPath:jpegPath error:nil];
         [fm removeItemAtPath:logPath error:nil];
-        int status = [self lbSpawnRootBinary:helperPath argMode:nil jpegPath:jpegPath logPath:logPath];
+        int status = [self lbSpawnRootBinary:helperPath argMode:nil jpegPath:jpegPath logPath:logPath
+                                  pixelWidth:px.width pixelHeight:px.height];
         NSData *jpeg = [NSData dataWithContentsOfFile:jpegPath];
         NSString *log = [NSString stringWithContentsOfFile:logPath encoding:NSUTF8StringEncoding error:nil] ?: @"";
         [fm removeItemAtPath:jpegPath error:nil];
@@ -433,6 +575,18 @@ typedef int (*LBPersonaUidFn)(const posix_spawnattr_t *, uid_t);
 #pragma mark - Path 2: CARenderServerCaptureDisplay (QuartzCore)
 
 + (nullable NSData *)tryRenderServerCapture {
+    // 主路径：TrollVNC 式 CARenderServerRenderDisplay + 自建 IOSurface + CPU 读像素
+    NSString *err = nil;
+    CGImageRef cgImage = lbRenderServerDisplayCGImage(lbMainScreenPixelSize(), &err);
+    if (cgImage) {
+        NSData *jpeg = [self encodeScreenCGImage:cgImage method:@"render-server"];
+        CGImageRelease(cgImage);
+        if (jpeg) return jpeg;
+    } else {
+        [self lbNote:@"render-server" result:err ?: @"未知失败"];
+    }
+
+    // 兜底：旧 CARenderServerCaptureDisplay（返回 CGImage 的老接口，部分系统版本存在）
     static LBCARenderServerCaptureDisplayFn captureFn = NULL;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -788,7 +942,36 @@ int LBCaptureHelperMain(int argc, char *argv[]) {
             lbHelperFlush(logPath);
         }
 
-        // 2) CARenderServerCaptureDisplay
+        // 2) TrollVNC 式 CARenderServerRenderDisplay + IOSurface（root 上下文主路径）
+        if (!jpeg) {
+            CGSize px = CGSizeZero;
+            if (argc >= 6) px = CGSizeMake(strtod(argv[4], NULL), strtod(argv[5], NULL));
+            if (px.width < 320 || px.height < 320) px = lbMainScreenPixelSize(); // 兜底：helper 进程内 UIScreen
+            NSString *err = nil;
+            CGImageRef cg = px.width >= 320 ? lbRenderServerDisplayCGImage(px, &err) : NULL;
+            if (!cg) {
+                lbHelperLog(@"render-server-surface: %@", err ?: @"屏幕尺寸无效");
+            } else {
+                double sd = 0, mean = 0;
+                if (!lbHelperMeaningful(cg, &sd, &mean)) {
+                    CGImageRelease(cg);
+                    lbHelperLog(@"render-server-surface: 死帧 sd=%.2f mean=%.2f", sd, mean);
+                } else {
+                    NSString *info = @"";
+                    if (lbHelperWriteJPEG(cg, jpegPath, 2048.0, &info)) {
+                        jpeg = [NSData dataWithContentsOfFile:jpegPath];
+                        method = @"render-server";
+                        lbHelperLog(@"render-server-surface: OK %@ sd=%.2f", info, sd);
+                    } else {
+                        lbHelperLog(@"render-server-surface: 编码失败 %@", info);
+                    }
+                    CGImageRelease(cg);
+                }
+            }
+            lbHelperFlush(logPath);
+        }
+
+        // 2b) 旧 CARenderServerCaptureDisplay 兜底
         if (!jpeg) {
             void *qc = dlopen("/System/Library/Frameworks/QuartzCore.framework/QuartzCore", RTLD_LAZY);
             LBCaptureCARenderServerFn cap = (LBCaptureCARenderServerFn)dlsym(qc ?: RTLD_DEFAULT, "CARenderServerCaptureDisplay");
